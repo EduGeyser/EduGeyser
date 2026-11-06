@@ -55,7 +55,6 @@ jobs:
         # Strict versions make indra run the core tests on Java 25 as well
         run: >-
           ./gradlew build
-          -PrequireBundledExtension
           -PstrictMultireleaseVersions=true
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_X64
 

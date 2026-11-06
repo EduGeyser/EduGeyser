@@ -31,7 +31,6 @@ jobs:
       - name: Build
         run: >-
           ./gradlew :core:build :spigot:build :bungeecord:build :velocity:build :standalone:build :viaproxy:build
-          -PrequireBundledExtension
           -PstrictMultireleaseVersions=true
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_X64
           -Dorg.gradle.jvmargs=-Xmx2G

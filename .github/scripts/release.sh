@@ -29,7 +29,7 @@ codeberg_status() {
     curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: token $CODEBERG_TOKEN" "$CODEBERG_API$1"
 }
 
-# --- The jars must come from this commit, carry no build number and bundle the extension ---
+# --- The jars must come from this commit and carry no build number ---
 
 prop() {
     sed -n "s/^$1=//p" <<<"$props" | tr -d '\r'
@@ -43,13 +43,7 @@ for platform in "${PLATFORMS[@]}"; do
     [ "$(prop git.branch)" = master ] || fail "$jar was built from branch $(prop git.branch)"
     # GeyserMC's news targets its own build numbers; releases have always carried none
     [ "$(prop git.build.number)" = -1 ] || fail "$jar has build number $(prop git.build.number)"
-    unzip -l "$jar" extensions-bundled/edu.jar >/dev/null || fail "$jar does not bundle the extension"
 done
-
-extension_version=$(unzip -p "$JARS/EduGeyser-Velocity.jar" extensions-bundled/edu.jar > edu.jar \
-    && unzip -p edu.jar extension.yml | sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p')
-rm -f edu.jar
-[ -n "$extension_version" ] || fail "Cannot read the bundled extension's version"
 
 # --- Version: the next patch on the line in .github/edugeyser-release.properties ---
 
@@ -88,7 +82,6 @@ previous=$(git describe --tags --abbrev=0 --match 'v*-edu' "$SHA^" 2>/dev/null |
         echo "</details>"
         echo
     fi
-    echo "Bundled EduGeyser extension: $extension_version"
 } > notes.md
 
 if [ "${DRY_RUN:-}" = 1 ]; then

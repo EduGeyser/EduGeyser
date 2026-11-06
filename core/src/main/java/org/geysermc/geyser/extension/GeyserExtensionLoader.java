@@ -41,6 +41,7 @@ import org.geysermc.geyser.api.extension.ExtensionLogger;
 import org.geysermc.geyser.api.extension.ExtensionManager;
 import org.geysermc.geyser.api.extension.exception.InvalidDescriptionException;
 import org.geysermc.geyser.api.extension.exception.InvalidExtensionException;
+import org.geysermc.geyser.education.LegacyExtensionMigration;
 import org.geysermc.geyser.extension.event.GeyserExtensionEventBus;
 import org.geysermc.geyser.text.GeyserLocale;
 import org.geysermc.geyser.util.ThrowingBiConsumer;
@@ -205,6 +206,10 @@ public class GeyserExtensionLoader extends ExtensionLoader {
             // Step 3: Order the extensions to allow dependencies to load in the correct order
             this.processExtensionsFolder(extensionsDirectory, (path, description) -> {
                 String id = description.id();
+                if (LegacyExtensionMigration.isLegacyExtension(id)) {
+                    // EduGeyser: its features are built in; LegacyExtensionMigration already warned about the file
+                    return;
+                }
                 descriptions.put(id, description);
                 extensionPaths.put(id, path);
 
