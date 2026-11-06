@@ -12,7 +12,7 @@ Website and documentation: [edugeyser.org](https://edugeyser.org)
 
 - Education Edition players from any school or tenant can join. The server needs no per-tenant configuration.
 - Player identity is verified through Microsoft Education Services.
-- Three ways for Education players to connect, provided by the [bundled education extension](#bundled-education-extension): connection ID, join codes, and the Education Edition server list. An optional tenant whitelist restricts which organizations may join.
+- Three [ways for Education players to connect](#education-connection-methods): connection ID, join codes, and the Education Edition server list. An optional tenant whitelist restricts which organizations may join.
 - Bedrock and Education players connect over [NetherNet](#nethernet), on every platform.
 - Bedrock players can join from their Xbox friends list through the [MCXboxBroadcast](https://github.com/EduGeyser/MCXboxBroadcast) extension, which advertises the server's NetherNet endpoint.
 - Education player skins are shown to Java players through the [EduGeyser Signing Relay](https://github.com/EduGeyser/EduGeyser-Signing-Relay).
@@ -38,9 +38,9 @@ EduGeyser can also register with an NXS signaling service, as upstream Geyser ca
 
 Behind a proxy or relay, EduGeyser can see each player's real address: list TCP proxies that send PROXY protocol in `haproxy-protocol-whitelisted-ips`, HTTP proxies that send `X-Forwarded-For` in `signaling-trusted-proxies`, and UDP relays that send PROXY protocol v2 in `webrtc-proxy-protocol-relays`, all under `advanced.bedrock` in the config.
 
-## Bundled Education Extension
+## Education Connection Methods
 
-The [Geyser Education Extension](https://github.com/EduGeyser/Geyser-Education-Extension) is embedded in EduGeyser itself, so there is nothing to download or install. On startup EduGeyser places the bundled copy into its extensions folder, replacing any older copy, so the extension always matches the EduGeyser build. It provides the Education-specific connection methods and their commands under `/edu`:
+EduGeyser provides these connection methods for Education players. Their commands are under `/edu`, and their config and session files are in the `education` folder next to the Geyser config:
 
 - **Connection ID**: a stable ID that players enter in Education Edition's join dialog. It works across all tenants and needs no account. EduGeyser prints it to the console on every startup.
 - **Join codes**: codes or share links, each tied to one M365 Education tenant. Run `/edu joincode add` and sign in with an M365 Education account to create one.
@@ -48,6 +48,8 @@ The [Geyser Education Extension](https://github.com/EduGeyser/Geyser-Education-E
 - **Tenant whitelist**: optionally restricts which organizations may join. It is off by default.
 
 The [Connection Methods](https://edugeyser.org/wiki/geyser/education/connection-methods) page on the website documents all of them.
+
+Earlier versions of EduGeyser provided these methods through a bundled extension. On the first startup of a newer version, EduGeyser removes that extension and moves its files from `extensions/edu` to `education`, so join codes and server list registrations keep working without a new sign in.
 
 ## Supported Versions
 
@@ -85,7 +87,6 @@ The rest of the [wiki](https://edugeyser.org/wiki/) covers the Geyser features E
 |------------|---------|
 | [EduFloodgate](https://github.com/EduGeyser/EduFloodgate) | Floodgate fork for Education Edition support |
 | [EduFloodgate-Modded](https://github.com/EduGeyser/EduFloodgate-Modded) | EduFloodgate for Fabric and NeoForge |
-| [Geyser-Education-Extension](https://github.com/EduGeyser/Geyser-Education-Extension) | The education extension bundled in EduGeyser: connection IDs, join codes, server list, tenant whitelist |
 | [MCXboxBroadcast](https://github.com/EduGeyser/MCXboxBroadcast) | Xbox friends list broadcasting |
 | [EduGeyser-Signing-Relay](https://github.com/EduGeyser/EduGeyser-Signing-Relay) | Skin signing service for Education player skins |
 | [NetworkM](https://github.com/EduGeyser/NetworkM) | RakNet and NetherNet transports |
@@ -98,12 +99,8 @@ The rest of the [wiki](https://edugeyser.org/wiki/) covers the Geyser features E
 
 1. Clone the repository.
 2. Run `git submodule update --init --recursive` in the repository root. This downloads the submodules the build needs.
-3. Build with JDK 27: `./gradlew build -PrequireBundledExtension` (on Windows `gradlew build -PrequireBundledExtension`).
+3. Build with JDK 27: `./gradlew build` (on Windows `gradlew build`).
 4. The jars are in `bootstrap/<platform>/build/libs/EduGeyser-<Platform>.jar`. The Fabric and NeoForge jars are in `bootstrap/mod/<platform>/build/libs/`.
-
-The education extension ships inside the jar: `bundled-extension/edu.jar` is embedded at build time and EduGeyser installs it into its extensions folder on startup. `-PrequireBundledExtension` fails the build if that jar is missing. Without the property the build still embeds the jar when it is present and only warns and continues when it is not.
-
-To get a build of EduGeyser that does not install and start the extension, for example because you only want the Bedrock improvements and the NetherNet support, delete `bundled-extension/edu.jar` and build without `-PrequireBundledExtension`.
 
 Two opt-in properties build against checkouts placed next to this one instead of the pinned versions:
 
