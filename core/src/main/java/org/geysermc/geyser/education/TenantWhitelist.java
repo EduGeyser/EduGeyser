@@ -25,7 +25,7 @@
 
 package org.geysermc.geyser.education;
 
-import org.geysermc.geyser.api.extension.Extension;
+import org.geysermc.geyser.GeyserLogger;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -34,7 +34,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Consumer;
 
-public class TenantWhitelist {
+class TenantWhitelist {
 
     private static final String FILE_NAME = "tenant_whitelist.yml";
     private static final String LOG_PREFIX = "[TenantWhitelist] ";
@@ -46,9 +46,8 @@ public class TenantWhitelist {
     private final Set<String> allowedTenants = new HashSet<>();
     private boolean enabled = true;
 
-    public TenantWhitelist(Extension extension) {
-        this(extension.dataFolder(), extension.logger()::info,
-                extension.logger()::warning, extension.logger()::error);
+    TenantWhitelist(Path dataFolder, GeyserLogger logger) {
+        this(dataFolder, logger::info, logger::warning, logger::error);
     }
 
     TenantWhitelist(Path dataFolder, Consumer<String> infoLogger,

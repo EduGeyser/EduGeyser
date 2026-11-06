@@ -38,7 +38,7 @@ import java.util.Base64;
  * Global config (server-name, server-ip, server-port, max-players) is NOT stored here -
  * it lives in serverlist_config.yml and is read by MessServerListManager.
  */
-public class ServerListAccount {
+class ServerListAccount {
     // Auth state
     volatile @Nullable String serverId;
     volatile @Nullable String refreshToken;

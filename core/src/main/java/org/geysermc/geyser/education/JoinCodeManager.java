@@ -27,6 +27,8 @@ package org.geysermc.geyser.education;
 
 import com.google.gson.JsonObject;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.geysermc.geyser.GeyserImpl;
+import org.geysermc.geyser.GeyserLogger;
 import org.geysermc.geyser.api.command.CommandSource;
 import org.geysermc.geyser.api.network.NethernetManager;
 
@@ -53,7 +55,7 @@ import java.util.function.BiConsumer;
  * device code flows. Each education tenant gets its own Discovery
  * registration pointing at Geyser's shared connection ID.
  */
-public class JoinCodeManager {
+class JoinCodeManager {
 
     private static final String SESSION_FILE = "sessions_joincode.yml";
     private static final String CONFIG_FILE = "joincode_config.yml";
@@ -63,7 +65,9 @@ public class JoinCodeManager {
     private static final long ACCESS_TOKEN_REFRESH_MARGIN_SECONDS = 60;
     private static final long CODE_REMINDER_INTERVAL_SECONDS = 900;
 
-    private final EduGeyserExtension extension;
+    private final GeyserImpl geyser;
+    private final GeyserLogger logger;
+    private final Path dataFolder;
     private final ScheduledExecutorService scheduler;
     private final EntraOAuthClient oauthClient;
     private final Object fileLock = new Object();
@@ -78,8 +82,10 @@ public class JoinCodeManager {
     private String worldName = "World Name";
     private String hostName = "Server Name";
 
-    public JoinCodeManager(EduGeyserExtension extension) {
-        this.extension = extension;
+    JoinCodeManager(GeyserImpl geyser, Path dataFolder) {
+        this.geyser = geyser;
+        this.logger = geyser.getLogger();
+        this.dataFolder = dataFolder;
         this.scheduler = Executors.newScheduledThreadPool(4);
         this.oauthClient = new EntraOAuthClient(scheduler, () -> shutdownRequested);
     }
@@ -88,9 +94,9 @@ public class JoinCodeManager {
 
     public void initialize() {
         try {
-            Files.createDirectories(extension.dataFolder());
+            Files.createDirectories(dataFolder);
         } catch (IOException e) {
-            extension.logger().error(LOG_PREFIX + "Failed to create data folder: " + e.getMessage());
+            logger.error(LOG_PREFIX + "Failed to create data folder: " + e.getMessage());
             return;
         }
         if (!loadConfig()) {
@@ -100,7 +106,7 @@ public class JoinCodeManager {
 
         // Start the Nethernet server via Geyser's API
         if (!ensureNethernet()) {
-            extension.logger().error(LOG_PREFIX + "Nethernet server failed to start. " +
+            logger.error(LOG_PREFIX + "Nethernet server failed to start. " +
                     "Connection ID and join codes will not work.");
         }
 
@@ -151,9 +157,9 @@ public class JoinCodeManager {
         try {
             restoreOrAuthenticate(account, index);
         } catch (InterruptedException e) {
-            extension.logger().debug(LOG_PREFIX + e.getMessage());
+            logger.debug(LOG_PREFIX + e.getMessage());
         } catch (Exception e) {
-            extension.logger().error(LOG_PREFIX + "Auth flow failed for account #" + (index + 1) + ": " + e.getMessage());
+            logger.error(LOG_PREFIX + "Auth flow failed for account #" + (index + 1) + ": " + e.getMessage());
         }
     }
 
@@ -177,24 +183,24 @@ public class JoinCodeManager {
                 refreshAccessToken(account);
             } catch (Exception e) {
                 if (EntraOAuthClient.requiresInteractiveLogin(e)) {
-                    extension.logger().warning(LOG_PREFIX + "The login for account #" + (index + 1) +
+                    logger.warning(LOG_PREFIX + "The login for account #" + (index + 1) +
                             " was rejected, re-authenticating...");
-                    extension.logger().debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
+                    logger.debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
                     reauthenticate(account, index);
                 } else {
-                    extension.logger().warning(LOG_PREFIX + "Token refresh failed for account #" + (index + 1) +
+                    logger.warning(LOG_PREFIX + "Token refresh failed for account #" + (index + 1) +
                             ": " + e.getMessage() + " (sign in kept; retrying automatically)");
                     scheduleRestoreRetry(account, index);
                 }
                 return;
             }
-            extension.logger().debug(LOG_PREFIX + "Restoring account #" + (index + 1) +
+            logger.debug(LOG_PREFIX + "Restoring account #" + (index + 1) +
                     " (" + account.displayLabel() + ")...");
             try {
                 completeAuthFlow(account, index);
                 logAccountActive(account, index);
             } catch (Exception e) {
-                extension.logger().error(LOG_PREFIX + "Failed to restore the join code for account #" + (index + 1) +
+                logger.error(LOG_PREFIX + "Failed to restore the join code for account #" + (index + 1) +
                         ": " + e.getMessage() + " (sign in kept; retrying automatically)");
                 scheduleRestoreRetry(account, index);
             }
@@ -227,21 +233,21 @@ public class JoinCodeManager {
                     completeAuthFlow(account, index);
                     logAccountActive(account, index);
                 } catch (Exception e) {
-                    extension.logger().error(LOG_PREFIX + "Failed to start join code for account #" + (index + 1) +
+                    logger.error(LOG_PREFIX + "Failed to start join code for account #" + (index + 1) +
                             ": " + e.getMessage() + " (sign in kept; retrying automatically)");
                     scheduleRestoreRetry(account, index);
                 }
             }).exceptionally(ex -> {
                 // The sign in never completed, typically an expired device
                 // code. Prompt again with a fresh one.
-                extension.logger().error(LOG_PREFIX + "Auth failed for account #" + (index + 1) + ": " + ex.getMessage());
+                logger.error(LOG_PREFIX + "Auth failed for account #" + (index + 1) + ": " + ex.getMessage());
                 scheduleDeviceCodeRetry(account, index);
                 return null;
             });
         } catch (Exception e) {
             // The device code request itself failed (network); no banner was
             // shown yet, retry quietly.
-            extension.logger().warning(LOG_PREFIX + "Could not start the sign in for account #" + (index + 1) +
+            logger.warning(LOG_PREFIX + "Could not start the sign in for account #" + (index + 1) +
                     ": " + e.getMessage() + " (retrying in " + RESTORE_RETRY_INTERVAL_SECONDS + " seconds)");
             scheduleDeviceCodeRetry(account, index);
         }
@@ -273,7 +279,7 @@ public class JoinCodeManager {
         }
 
         NetworkIdParts parts = requireNetworkIdParts();
-        account.discoveryClient = new DiscoveryClient(extension.logger(), account.accessToken);
+        account.discoveryClient = new DiscoveryClient(logger, account.accessToken);
 
         // Try to resume the existing registration so the join code survives a restart.
         // Only safe when we have a saved code and both halves of the networkId it was
@@ -294,7 +300,7 @@ public class JoinCodeManager {
                 account.active = true;
                 scheduleHeartbeat(account);
                 saveAllAccounts();
-                extension.logger().debug(LOG_PREFIX + "Resumed existing join code for tenant " +
+                logger.debug(LOG_PREFIX + "Resumed existing join code for tenant " +
                         account.displayLabel());
                 return;
             }
@@ -304,14 +310,14 @@ public class JoinCodeManager {
             // operator a way to escape an indefinitely unrestorable saved
             // registration by restarting the server. The tradeoff is that a
             // transient failure here can rotate an otherwise valid join code.
-            extension.logger().debug(LOG_PREFIX + "Saved join code no longer active; hosting a new one for tenant " +
+            logger.debug(LOG_PREFIX + "Saved join code no longer active; hosting a new one for tenant " +
                     account.displayLabel());
         } else if (account.serverToken != null && account.passcode != null) {
             // A saved registration exists but points at different networkId
             // halves: an edited connection id, a reset account identity, or a
             // session from before the envelope switch. Its code dies here, so
             // say so instead of silently handing out a different one.
-            extension.logger().info(LOG_PREFIX + "Saved join code for tenant " + account.displayLabel() +
+            logger.info(LOG_PREFIX + "Saved join code for tenant " + account.displayLabel() +
                     " was registered with a different connection identity; hosting a new one" +
                     " (the old code and share link no longer work)");
         }
@@ -359,9 +365,9 @@ public class JoinCodeManager {
                     refreshAccessToken(account);
                 } catch (Exception e) {
                     if (EntraOAuthClient.requiresInteractiveLogin(e)) {
-                        extension.logger().warning(LOG_PREFIX + "The login for account #" + (index + 1) +
+                        logger.warning(LOG_PREFIX + "The login for account #" + (index + 1) +
                                 " was rejected, re-authenticating...");
-                        extension.logger().debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
+                        logger.debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
                         reauthenticate(account, index);
                         return;
                     }
@@ -372,7 +378,7 @@ public class JoinCodeManager {
             cancelRestoreRetry(account);
             logAccountActive(account, index);
         } catch (Exception e) {
-            extension.logger().warning(LOG_PREFIX + "Join code restore retry failed for account #" + (index + 1) +
+            logger.warning(LOG_PREFIX + "Join code restore retry failed for account #" + (index + 1) +
                     ": " + e.getMessage() + " (retrying in " + RESTORE_RETRY_INTERVAL_SECONDS + " seconds)");
         }
     }
@@ -406,7 +412,7 @@ public class JoinCodeManager {
     }
 
     private void logAccountActive(JoinCodeAccount account, int index) {
-        extension.logger().info(LOG_PREFIX + "Account #" + (index + 1) + " active: " +
+        logger.info(LOG_PREFIX + "Account #" + (index + 1) + " active: " +
                 (account.humanReadableCode != null ? account.humanReadableCode : "unknown") +
                 " (" + account.displayLabel() + ")" +
                 (account.passcode != null ? " | " + DiscoveryClient.createShareLink(account.passcode) : ""));
@@ -437,12 +443,12 @@ public class JoinCodeManager {
                             source.sendMessage(LOG_PREFIX + "Link: " + DiscoveryClient.createShareLink(account.passcode));
                         }
                     } catch (Exception e) {
-                        extension.logger().error(LOG_PREFIX + "Failed to start join code: " + e.getMessage());
+                        logger.error(LOG_PREFIX + "Failed to start join code: " + e.getMessage());
                         accounts.remove(account);
                         source.sendMessage(LOG_PREFIX + "Failed: " + e.getMessage());
                     }
                 }).exceptionally(ex -> {
-                    extension.logger().error(LOG_PREFIX + "Auth failed: " + ex.getMessage());
+                    logger.error(LOG_PREFIX + "Auth failed: " + ex.getMessage());
                     accounts.remove(account);
                     source.sendMessage(LOG_PREFIX + "Authentication failed: " + ex.getMessage());
                     return null;
@@ -471,7 +477,7 @@ public class JoinCodeManager {
         scheduler.execute(() -> {
             DiscoveryClient client = account.discoveryClient;
             if (client == null && account.serverToken != null && account.passcode != null) {
-                client = new DiscoveryClient(extension.logger(), "");
+                client = new DiscoveryClient(logger, "");
                 client.setServerToken(account.serverToken);
                 client.setPasscode(account.passcode);
             }
@@ -492,9 +498,9 @@ public class JoinCodeManager {
     // ---- Nethernet (via Geyser API) ----
 
     private boolean ensureNethernet() {
-        NethernetManager manager = extension.geyserApi().nethernetManager();
+        NethernetManager manager = geyser.nethernetManager();
         if (manager == null) {
-            extension.logger().error(LOG_PREFIX + "Nethernet transport is not available. " +
+            logger.error(LOG_PREFIX + "Nethernet transport is not available. " +
                     "Check that WebRTC native libraries are present and the connection ID file is valid.");
             return false;
         }
@@ -532,7 +538,7 @@ public class JoinCodeManager {
     }
 
     private @Nullable NetworkIdParts getNetworkIdParts() {
-        NethernetManager manager = extension.geyserApi().nethernetManager();
+        NethernetManager manager = geyser.nethernetManager();
         if (manager == null) {
             return null;
         }
@@ -571,7 +577,7 @@ public class JoinCodeManager {
 
     private void logConnectionId() {
         String connectionId = getFullConnectionId();
-        extension.logger().info(LOG_PREFIX + "Connection ID: "
+        logger.info(LOG_PREFIX + "Connection ID: "
                 + (connectionId != null ? connectionId : "unavailable"));
     }
 
@@ -589,14 +595,14 @@ public class JoinCodeManager {
             NetworkIdParts parts = getNetworkIdParts();
             if (parts != null && (!parts.connectionId().equals(account.connectionId)
                     || !parts.pmid().equals(account.pmid))) {
-                extension.logger().warning(LOG_PREFIX + "Connection identity changed; the join code for tenant " +
+                logger.warning(LOG_PREFIX + "Connection identity changed; the join code for tenant " +
                         account.displayLabel() + " points at the old identity, hosting a new one...");
                 rehost(account);
                 return;
             }
             switch (client.heartbeat()) {
                 case OK -> account.rehosting = false;
-                case TRANSIENT -> extension.logger().warning(LOG_PREFIX + "Heartbeat failed for tenant " +
+                case TRANSIENT -> logger.warning(LOG_PREFIX + "Heartbeat failed for tenant " +
                         account.displayLabel());
                 case REGISTRATION_DEAD -> rehost(account);
             }
@@ -615,7 +621,7 @@ public class JoinCodeManager {
      */
     private void rehost(JoinCodeAccount account) {
         account.rehosting = true;
-        extension.logger().warning(LOG_PREFIX + "Join code " +
+        logger.warning(LOG_PREFIX + "Join code " +
                 (account.humanReadableCode != null ? account.humanReadableCode + " " : "") +
                 "for tenant " + account.displayLabel() + " is no longer valid, trying to obtain a new one...");
         try {
@@ -624,9 +630,9 @@ public class JoinCodeManager {
             } catch (Exception e) {
                 if (EntraOAuthClient.requiresInteractiveLogin(e)) {
                     int index = accounts.indexOf(account);
-                    extension.logger().warning(LOG_PREFIX + "The login for tenant " + account.displayLabel() +
+                    logger.warning(LOG_PREFIX + "The login for tenant " + account.displayLabel() +
                             " was rejected, re-authenticating...");
-                    extension.logger().debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
+                    logger.debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
                     if (index >= 0) {
                         reauthenticate(account, index);
                     }
@@ -635,7 +641,7 @@ public class JoinCodeManager {
                 throw e;
             }
             NetworkIdParts parts = requireNetworkIdParts();
-            DiscoveryClient client = new DiscoveryClient(extension.logger(), account.accessToken);
+            DiscoveryClient client = new DiscoveryClient(logger, account.accessToken);
             String code = client.host(parts.envelope(), worldName, hostName);
             if (code == null) {
                 throw new IOException("Failed to register with Discovery API");
@@ -649,10 +655,10 @@ public class JoinCodeManager {
             account.extractTenantId();
             account.rehosting = false;
             saveAllAccounts();
-            extension.logger().info(LOG_PREFIX + "New join code for " + account.displayLabel() + ": " + code +
+            logger.info(LOG_PREFIX + "New join code for " + account.displayLabel() + ": " + code +
                     (account.passcode != null ? " | " + DiscoveryClient.createShareLink(account.passcode) : ""));
         } catch (Exception e) {
-            extension.logger().error(LOG_PREFIX + "Rehost failed for tenant " + account.displayLabel() +
+            logger.error(LOG_PREFIX + "Rehost failed for tenant " + account.displayLabel() +
                     ": " + e.getMessage() + " (retrying on the next heartbeat)");
         }
     }
@@ -665,10 +671,10 @@ public class JoinCodeManager {
             logConnectionId();
             for (JoinCodeAccount a : accounts) {
                 if (a.rehosting) {
-                    extension.logger().info(LOG_PREFIX + "  " + a.displayLabel() +
+                    logger.info(LOG_PREFIX + "  " + a.displayLabel() +
                             ": trying to obtain a new join code...");
                 } else if (a.active && a.humanReadableCode != null && a.passcode != null) {
-                    extension.logger().info(LOG_PREFIX + "  " + a.displayLabel() + ": " +
+                    logger.info(LOG_PREFIX + "  " + a.displayLabel() + ": " +
                             a.humanReadableCode + " | " + DiscoveryClient.createShareLink(a.passcode));
                 }
             }
@@ -681,18 +687,18 @@ public class JoinCodeManager {
         EntraOAuthClient.DeviceAuthorization authorization =
                 oauthClient.requestDeviceCode(EntraOAuthClient.EDUCATION_CLIENT_ID);
 
-        extension.logger().info(LOG_PREFIX + "============================================");
-        extension.logger().info(LOG_PREFIX + "  Account #" + (index + 1) + ": Sign in with an education account");
-        extension.logger().info(LOG_PREFIX + "  Go to: " + authorization.verificationUri());
-        extension.logger().info(LOG_PREFIX + "  Enter code: " + authorization.userCode());
-        extension.logger().info(LOG_PREFIX + "============================================");
+        logger.info(LOG_PREFIX + "============================================");
+        logger.info(LOG_PREFIX + "  Account #" + (index + 1) + ": Sign in with an education account");
+        logger.info(LOG_PREFIX + "  Go to: " + authorization.verificationUri());
+        logger.info(LOG_PREFIX + "  Enter code: " + authorization.userCode());
+        logger.info(LOG_PREFIX + "============================================");
 
         return oauthClient.poll(authorization).thenAccept(tokens -> {
             account.accessToken = tokens.accessToken();
             account.refreshToken = tokens.refreshToken();
             account.accessTokenExpires = tokens.accessTokenExpires();
             account.extractTokenClaims();
-            extension.logger().debug(LOG_PREFIX + "Account #" + (index + 1)
+            logger.debug(LOG_PREFIX + "Account #" + (index + 1)
                     + " authenticated as " + account.displayLabel());
         });
     }
@@ -738,7 +744,7 @@ public class JoinCodeManager {
     }
 
     private void forceRebuild(CommandSource source) {
-        NethernetManager manager = extension.geyserApi().nethernetManager();
+        NethernetManager manager = geyser.nethernetManager();
         if (manager == null || !manager.isRunning()) {
             source.sendMessage(LOG_PREFIX + "Nethernet server not running.");
             return;
@@ -755,7 +761,7 @@ public class JoinCodeManager {
 
     private void showStatus(CommandSource source) {
         source.sendMessage(LOG_PREFIX + "=== Join Codes ===");
-        NethernetManager manager = extension.geyserApi().nethernetManager();
+        NethernetManager manager = geyser.nethernetManager();
         String connectionId = getFullConnectionId();
         source.sendMessage("  Connection ID: "
                 + (connectionId != null
@@ -785,7 +791,7 @@ public class JoinCodeManager {
     // ---- Config & Session Persistence ----
 
     private boolean loadConfig() {
-        Path configPath = extension.dataFolder().resolve(CONFIG_FILE);
+        Path configPath = dataFolder.resolve(CONFIG_FILE);
         if (!Files.exists(configPath)) {
             try {
                 Files.writeString(configPath,
@@ -795,7 +801,7 @@ public class JoinCodeManager {
                         "# Host name shown to joining clients.\n" +
                         "host-name: \"Server Name\"\n");
             } catch (IOException e) {
-                extension.logger().error(LOG_PREFIX + "Failed to create config: " + e.getMessage());
+                logger.error(LOG_PREFIX + "Failed to create config: " + e.getMessage());
                 return false;
             }
             return true;
@@ -811,21 +817,21 @@ public class JoinCodeManager {
             // the internal non-enforcing value defined by DiscoveryClient.
             return true;
         } catch (Exception e) {
-            extension.logger().error(LOG_PREFIX + "Failed to load config: " + e.getMessage());
+            logger.error(LOG_PREFIX + "Failed to load config: " + e.getMessage());
             return false;
         }
     }
 
     private void loadAllAccounts() {
-        Path sessionPath = extension.dataFolder().resolve(SESSION_FILE);
+        Path sessionPath = dataFolder.resolve(SESSION_FILE);
         if (!Files.exists(sessionPath)) return;
         synchronized (fileLock) {
             try {
                 accounts.addAll(readAccounts(sessionPath, (entry, error) ->
-                        extension.logger().error(LOG_PREFIX + "Skipping malformed session account #" + entry +
+                        logger.error(LOG_PREFIX + "Skipping malformed session account #" + entry +
                                 ": " + error.getMessage())));
             } catch (Exception e) {
-                extension.logger().error(LOG_PREFIX + "Failed to load sessions: " + e.getMessage());
+                logger.error(LOG_PREFIX + "Failed to load sessions: " + e.getMessage());
             }
         }
     }
@@ -870,7 +876,7 @@ public class JoinCodeManager {
 
     private void saveAllAccounts() {
         synchronized (fileLock) {
-            Path path = extension.dataFolder().resolve(SESSION_FILE);
+            Path path = dataFolder.resolve(SESSION_FILE);
             try {
                 StringBuilder sb = new StringBuilder();
                 sb.append("# EduGeyser Join Code Sessions\n");
@@ -887,7 +893,7 @@ public class JoinCodeManager {
                 }
                 AtomicFileWriter.writeString(path, sb.toString());
             } catch (Exception e) {
-                extension.logger().error(LOG_PREFIX + "Failed to save sessions: " + e.getMessage());
+                logger.error(LOG_PREFIX + "Failed to save sessions: " + e.getMessage());
             }
         }
     }

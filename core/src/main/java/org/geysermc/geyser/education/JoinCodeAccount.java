@@ -38,7 +38,7 @@ import java.util.Base64;
  * All accounts' Discovery registrations point to the same connection ID
  * owned by Geyser's Nethernet server.
  */
-public class JoinCodeAccount {
+class JoinCodeAccount {
     // Auth state (from device code OAuth flow)
     volatile @Nullable String refreshToken;
     volatile @Nullable String accessToken;

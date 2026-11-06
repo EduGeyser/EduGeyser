@@ -28,7 +28,7 @@ package org.geysermc.geyser.education;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.checkerframework.checker.nullness.qual.Nullable;
-import org.geysermc.geyser.api.extension.ExtensionLogger;
+import org.geysermc.geyser.GeyserLogger;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -46,7 +46,7 @@ import java.util.function.Consumer;
  * Client for Education Edition's Discovery API.
  * Handles join code registration, heartbeats, and dehosting.
  */
-public class DiscoveryClient {
+class DiscoveryClient {
 
     private static final String DISCOVERY_BASE = "https://discovery.minecrafteduservices.com";
     // As captured from a real 26.x client's /host request.
@@ -96,7 +96,7 @@ public class DiscoveryClient {
     private volatile @Nullable String serverToken;
     private volatile @Nullable String passcode;
 
-    public DiscoveryClient(ExtensionLogger logger, String msAccessToken) {
+    DiscoveryClient(GeyserLogger logger, String msAccessToken) {
         this(logger::info, logger::warning, logger::error, msAccessToken, DiscoveryClient::post);
     }
 

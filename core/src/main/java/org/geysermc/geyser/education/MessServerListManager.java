@@ -28,7 +28,11 @@ package org.geysermc.geyser.education;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.geysermc.geyser.GeyserImpl;
+import org.geysermc.geyser.GeyserLogger;
 import org.geysermc.geyser.api.command.CommandSource;
+import org.geysermc.geyser.ping.GeyserPingInfo;
+import org.geysermc.geyser.ping.IGeyserPingPassthrough;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -63,9 +67,9 @@ import java.util.function.BiConsumer;
 /**
  * Manages multiple MESS server list registrations.
  * Each account represents a Global Admin M365 tenant whose server list
- * will show this server. Ported from EduGeyser's EducationAuthManager.
+ * will show this server.
  */
-public class MessServerListManager {
+class MessServerListManager {
 
     private static final String MESS_BASE = "https://dedicatedserver.minecrafteduservices.com";
     private static final String CONFIG_FILE = "serverlist_config.yml";
@@ -96,7 +100,9 @@ public class MessServerListManager {
             "https://ipinfo.io/ip"
     };
 
-    private final EduGeyserExtension extension;
+    private final GeyserImpl geyser;
+    private final GeyserLogger logger;
+    private final Path dataFolder;
     private final ScheduledExecutorService scheduler;
     private final EntraOAuthClient oauthClient;
     private final Object configFileLock = new Object();
@@ -108,8 +114,10 @@ public class MessServerListManager {
     private final ShutdownBarrier shutdownBarrier = new ShutdownBarrier();
     private volatile boolean serverListEndpointAvailable = true;
 
-    public MessServerListManager(EduGeyserExtension extension) {
-        this.extension = extension;
+    MessServerListManager(GeyserImpl geyser, Path dataFolder) {
+        this.geyser = geyser;
+        this.logger = geyser.getLogger();
+        this.dataFolder = dataFolder;
         this.scheduler = Executors.newScheduledThreadPool(4);
         this.oauthClient = new EntraOAuthClient(scheduler, shutdownBarrier::isShutdownRequested);
     }
@@ -123,7 +131,7 @@ public class MessServerListManager {
         }
 
         if (!resolveServerListEndpoint()) {
-            extension.logger().error(LOG_PREFIX + "Could not auto-detect a public server IP. " +
+            logger.error(LOG_PREFIX + "Could not auto-detect a public server IP. " +
                     "Server list registration is disabled until server-ip is set in serverlist_config.yml.");
             return;
         }
@@ -160,7 +168,7 @@ public class MessServerListManager {
         boolean dehosted = shutdownBarrier.afterQuiescence(this::dehostEverythingBriefly,
                 SHUTDOWN_QUIESCENCE_BUDGET_MILLIS, TimeUnit.MILLISECONDS);
         if (!dehosted) {
-            extension.logger().debug(LOG_PREFIX + "Remote work was still in flight at shutdown; " +
+            logger.debug(LOG_PREFIX + "Remote work was still in flight at shutdown; " +
                     "the server list tiles will expire on their own.");
         }
         saveAllAccounts();
@@ -168,7 +176,7 @@ public class MessServerListManager {
         scheduler.shutdownNow();
         try {
             if (!scheduler.awaitTermination(5, TimeUnit.SECONDS)) {
-                extension.logger().warning(LOG_PREFIX + "Some authentication tasks did not terminate within 5 seconds.");
+                logger.warning(LOG_PREFIX + "Some authentication tasks did not terminate within 5 seconds.");
             }
         } catch (InterruptedException e) {
             scheduler.shutdownNow();
@@ -187,10 +195,10 @@ public class MessServerListManager {
             try {
                 restoreOrAuthenticate(account, index);
             } catch (InterruptedException e) {
-                extension.logger().debug(LOG_PREFIX + e.getMessage());
+                logger.debug(LOG_PREFIX + e.getMessage());
                 Thread.currentThread().interrupt();
             } catch (Exception e) {
-                extension.logger().error(LOG_PREFIX + "Auth flow failed for account #" + (index + 1) + ": " + e.getMessage());
+                logger.error(LOG_PREFIX + "Auth flow failed for account #" + (index + 1) + ": " + e.getMessage());
             }
         }
     }
@@ -210,7 +218,7 @@ public class MessServerListManager {
                 fetchServerToken(account);
             } else {
                 registerNewServer(account);
-                extension.logger().debug(LOG_PREFIX + "Account #" + (index + 1) + " registered with server ID: " + account.serverId);
+                logger.debug(LOG_PREFIX + "Account #" + (index + 1) + " registered with server ID: " + account.serverId);
             }
 
             if (shutdownBarrier.isShutdownRequested()) return false;
@@ -223,7 +231,7 @@ public class MessServerListManager {
             account.active = true;
             saveAllAccounts();
 
-            extension.logger().info(LOG_PREFIX + "Account #" + (index + 1) + " hosted at " + globalServerIp +
+            logger.info(LOG_PREFIX + "Account #" + (index + 1) + " hosted at " + globalServerIp +
                     " (" + account.displayLabel() + ")");
 
             if (shutdownBarrier.isShutdownRequested()) return false;
@@ -252,22 +260,22 @@ public class MessServerListManager {
                 ensureValidAuthenticationPair(account);
             } catch (Exception e) {
                 if (isLoginRejected(e)) {
-                    extension.logger().warning(LOG_PREFIX + "The login for account #" + (index + 1) +
+                    logger.warning(LOG_PREFIX + "The login for account #" + (index + 1) +
                             " was rejected, re-authenticating...");
-                    extension.logger().debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
+                    logger.debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
                     reauthenticate(account, index);
                 } else {
-                    extension.logger().warning(LOG_PREFIX + "Token refresh failed for account #" + (index + 1) +
+                    logger.warning(LOG_PREFIX + "Token refresh failed for account #" + (index + 1) +
                             ": " + e.getMessage() + " (sign in kept; retrying automatically)");
                     scheduleRestoreRetry(account, index);
                 }
                 return;
             }
-            extension.logger().debug(LOG_PREFIX + "Restoring account #" + (index + 1) + " (" + account.displayLabel() + ")");
+            logger.debug(LOG_PREFIX + "Restoring account #" + (index + 1) + " (" + account.displayLabel() + ")");
             try {
                 completeAuthFlow(account, index);
             } catch (Exception e) {
-                extension.logger().error(LOG_PREFIX + "Failed to restore the server list registration for account #" +
+                logger.error(LOG_PREFIX + "Failed to restore the server list registration for account #" +
                         (index + 1) + ": " + e.getMessage() + " (sign in kept; retrying automatically)");
                 scheduleRestoreRetry(account, index);
             }
@@ -278,7 +286,7 @@ public class MessServerListManager {
             // Unlike a missing serverId, half a token pair is genuinely
             // unusable: both sign ins are required, so a fresh device code
             // flow is the only way forward.
-            extension.logger().debug(LOG_PREFIX + "Partial session for account #" + (index + 1) + ", re-authenticating...");
+            logger.debug(LOG_PREFIX + "Partial session for account #" + (index + 1) + ", re-authenticating...");
             clearAccountSession(account);
         }
 
@@ -312,7 +320,7 @@ public class MessServerListManager {
                 // Signed in but hosting failed: infrastructure. The account
                 // holds fresh refresh tokens again, so the restore retry loop
                 // takes it from here.
-                extension.logger().error(LOG_PREFIX + "Failed to host the server list registration for account #" +
+                logger.error(LOG_PREFIX + "Failed to host the server list registration for account #" +
                         (index + 1) + ": " + e.getMessage() + " (sign in kept; retrying automatically)");
                 scheduleRestoreRetry(account, index);
             }
@@ -322,7 +330,7 @@ public class MessServerListManager {
             if (shutdownBarrier.isShutdownRequested()) {
                 return null;
             }
-            extension.logger().error(LOG_PREFIX + "Auth failed for account #" + (index + 1) + ": " + ex.getMessage());
+            logger.error(LOG_PREFIX + "Auth failed for account #" + (index + 1) + ": " + ex.getMessage());
             scheduleDeviceCodeRetry(account, index);
             return null;
         });
@@ -369,9 +377,9 @@ public class MessServerListManager {
                 ensureValidAuthenticationPair(account);
             } catch (Exception e) {
                 if (isLoginRejected(e)) {
-                    extension.logger().warning(LOG_PREFIX + "The login for account #" + (index + 1) +
+                    logger.warning(LOG_PREFIX + "The login for account #" + (index + 1) +
                             " was rejected, re-authenticating...");
-                    extension.logger().debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
+                    logger.debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
                     reauthenticate(account, index);
                     return;
                 }
@@ -381,7 +389,7 @@ public class MessServerListManager {
                 cancelRestoreRetry(account);
             }
         } catch (Exception e) {
-            extension.logger().warning(LOG_PREFIX + "Server list restore retry failed for account #" + (index + 1) +
+            logger.warning(LOG_PREFIX + "Server list restore retry failed for account #" + (index + 1) +
                     ": " + e.getMessage() + " (retrying in " + RESTORE_RETRY_INTERVAL_SECONDS + " seconds)");
         }
     }
@@ -457,7 +465,7 @@ public class MessServerListManager {
                     source.sendMessage(LOG_PREFIX + "Account #" + (index + 1) + " registered successfully!" +
                             " Tenant: " + account.displayLabel());
                 } catch (Exception e) {
-                    extension.logger().error(LOG_PREFIX + "Failed to host server: " + e.getMessage());
+                    logger.error(LOG_PREFIX + "Failed to host server: " + e.getMessage());
                     accounts.remove(account);
                     source.sendMessage(LOG_PREFIX + "Failed to host server: " + e.getMessage());
                 }
@@ -465,7 +473,7 @@ public class MessServerListManager {
                 if (shutdownBarrier.isShutdownRequested()) {
                     return null;
                 }
-                extension.logger().error(LOG_PREFIX + "Failed to add account: " + ex.getMessage());
+                logger.error(LOG_PREFIX + "Failed to add account: " + ex.getMessage());
                 accounts.remove(account);
                 source.sendMessage(LOG_PREFIX + "Failed to add account: " + ex.getMessage());
                 return null;
@@ -496,7 +504,7 @@ public class MessServerListManager {
                 try {
                     dehostServer(account);
                 } catch (Exception e) {
-                    extension.logger().warning(LOG_PREFIX + "Could not dehost: " + e.getMessage());
+                    logger.warning(LOG_PREFIX + "Could not dehost: " + e.getMessage());
                 }
             }
 
@@ -509,9 +517,9 @@ public class MessServerListManager {
                     JsonObject body = new JsonObject();
                     body.addProperty("ServerId", account.serverId);
                     postJsonWithAuth(MESS_BASE + "/tooling/delete_server_registration", account.accessToken, body.toString());
-                    extension.logger().info(LOG_PREFIX + "Deleted server registration " + account.serverId);
+                    logger.info(LOG_PREFIX + "Deleted server registration " + account.serverId);
                 } catch (Exception e) {
-                    extension.logger().warning(LOG_PREFIX + "Could not delete server registration "
+                    logger.warning(LOG_PREFIX + "Could not delete server registration "
                             + account.serverId + ": " + e.getMessage());
                 }
             }
@@ -530,7 +538,7 @@ public class MessServerListManager {
     }
 
     private CompletableFuture<Void> doDeviceCodeFlows(ServerListAccount account, int index) {
-        extension.logger().debug(LOG_PREFIX + "Account #" + (index + 1) + ": Two sign-ins required.");
+        logger.debug(LOG_PREFIX + "Account #" + (index + 1) + ": Two sign-ins required.");
         return doDeviceCodeFlow(EntraOAuthClient.TOOLING_CLIENT_ID, "tooling authentication")
                 .thenCompose(toolingTokens -> {
             account.accessToken = toolingTokens.accessToken();
@@ -538,7 +546,7 @@ public class MessServerListManager {
             account.accessTokenExpires = toolingTokens.accessTokenExpires();
             account.extractTokenClaims();
 
-            extension.logger().debug(LOG_PREFIX + "Step 2/2: Sign in for server registration...");
+            logger.debug(LOG_PREFIX + "Step 2/2: Sign in for server registration...");
             return doDeviceCodeFlow(EntraOAuthClient.EDUCATION_CLIENT_ID, "server authentication");
         }).thenAccept(eduTokens -> {
             String eduAccessToken = eduTokens.accessToken();
@@ -547,7 +555,7 @@ public class MessServerListManager {
             account.eduRefreshToken = eduTokens.refreshToken();
             account.eduAccessTokenExpires = eduTokens.accessTokenExpires();
             account.extractTokenClaims();
-            extension.logger().debug(LOG_PREFIX + "Both authentications successful (" + account.displayLabel() + ")!");
+            logger.debug(LOG_PREFIX + "Both authentications successful (" + account.displayLabel() + ")!");
         });
     }
 
@@ -555,15 +563,15 @@ public class MessServerListManager {
         try {
             EntraOAuthClient.DeviceAuthorization authorization = oauthClient.requestDeviceCode(clientId);
 
-            extension.logger().info(LOG_PREFIX + "============================================");
-            extension.logger().info(LOG_PREFIX + "  Go to: " + authorization.verificationUri());
-            extension.logger().info(LOG_PREFIX + "  Enter code: " + authorization.userCode());
-            extension.logger().info(LOG_PREFIX + "  (" + label + ")");
-            extension.logger().info(LOG_PREFIX + "============================================");
-            extension.logger().debug(LOG_PREFIX + "Waiting for sign-in...");
+            logger.info(LOG_PREFIX + "============================================");
+            logger.info(LOG_PREFIX + "  Go to: " + authorization.verificationUri());
+            logger.info(LOG_PREFIX + "  Enter code: " + authorization.userCode());
+            logger.info(LOG_PREFIX + "  (" + label + ")");
+            logger.info(LOG_PREFIX + "============================================");
+            logger.debug(LOG_PREFIX + "Waiting for sign-in...");
 
             return oauthClient.poll(authorization).thenApply(tokens -> {
-                extension.logger().debug(LOG_PREFIX + "Authentication successful (" + label + ")!");
+                logger.debug(LOG_PREFIX + "Authentication successful (" + label + ")!");
                 return tokens;
             });
         } catch (IOException e) {
@@ -692,10 +700,10 @@ public class MessServerListManager {
             body.addProperty("TeachersAllowed", true);
             body.addProperty("CrossTenantAllowed", true);
             postJsonWithAuth(MESS_BASE + "/tooling/edit_tenant_settings", account.accessToken, body.toString());
-            extension.logger().debug(LOG_PREFIX + "Tenant settings configured: dedicated servers enabled, teacher access, cross-tenant.");
+            logger.debug(LOG_PREFIX + "Tenant settings configured: dedicated servers enabled, teacher access, cross-tenant.");
         } catch (IOException e) {
-            extension.logger().warning(LOG_PREFIX + "Could not update tenant settings (may require Global Admin): " + e.getMessage());
-            extension.logger().warning(LOG_PREFIX + "  https://education.minecraft.net/teachertools/en_US/dedicatedservers/");
+            logger.warning(LOG_PREFIX + "Could not update tenant settings (may require Global Admin): " + e.getMessage());
+            logger.warning(LOG_PREFIX + "  https://education.minecraft.net/teachertools/en_US/dedicatedservers/");
         }
     }
 
@@ -713,9 +721,9 @@ public class MessServerListManager {
             body.addProperty("CrossTenantAllowed", true);
             postJsonWithAuth(MESS_BASE + "/tooling/edit_server_info", account.accessToken, body.toString(),
                     Map.of("api-version", "2.0"));
-            extension.logger().debug(LOG_PREFIX + "Server info configured for " + account.serverId);
+            logger.debug(LOG_PREFIX + "Server info configured for " + account.serverId);
         } catch (IOException e) {
-            extension.logger().warning(LOG_PREFIX + "Could not update server info: " + e.getMessage());
+            logger.warning(LOG_PREFIX + "Could not update server info: " + e.getMessage());
         }
     }
 
@@ -759,14 +767,14 @@ public class MessServerListManager {
                 continue;
             }
             if (System.currentTimeMillis() >= deadline) {
-                extension.logger().debug(LOG_PREFIX + "Out of time dehosting at shutdown; " +
+                logger.debug(LOG_PREFIX + "Out of time dehosting at shutdown; " +
                         "the remaining server list tiles will expire on their own.");
                 return;
             }
             try {
                 dehostServer(account, SHUTDOWN_HTTP_TIMEOUT_MILLIS);
             } catch (Exception e) {
-                extension.logger().debug(LOG_PREFIX + "Could not dehost account " + account.displayLabel() +
+                logger.debug(LOG_PREFIX + "Could not dehost account " + account.displayLabel() +
                         " at shutdown: " + e.getMessage());
             }
         }
@@ -776,19 +784,18 @@ public class MessServerListManager {
 
     private int getPlayerCount() {
         try {
-            // Access internal Geyser API for accurate player count including Java players
-            org.geysermc.geyser.GeyserImpl geyser = org.geysermc.geyser.GeyserImpl.getInstance();
-            org.geysermc.geyser.ping.IGeyserPingPassthrough pingPassthrough = geyser.getBootstrap().getGeyserPingPassthrough();
+            // The ping passthrough counts Java players too, unlike Geyser's own session count
+            IGeyserPingPassthrough pingPassthrough = geyser.getBootstrap().getGeyserPingPassthrough();
             if (pingPassthrough != null) {
-                org.geysermc.geyser.ping.GeyserPingInfo pingInfo = pingPassthrough.getPingInformation(INTERNAL_ADDRESS);
+                GeyserPingInfo pingInfo = pingPassthrough.getPingInformation(INTERNAL_ADDRESS);
                 if (pingInfo != null) {
                     return pingInfo.getPlayers().getOnline();
                 }
             }
         } catch (Exception ignored) {
-            // Fall back to extension API if internal access fails
+            // A platform ping can fail; fall back to the Bedrock session count
         }
-        return extension.geyserApi().onlineConnections().size();
+        return geyser.onlineConnectionsCount();
     }
 
     private void sendServerUpdate(ServerListAccount account) {
@@ -811,7 +818,7 @@ public class MessServerListManager {
                 account.lastSentPlayerCount = playerCount;
                 account.lastSuccessfulUpdateMillis = now;
             } catch (Exception e) {
-                extension.logger().error(LOG_PREFIX + "Server update failed: " + e.getMessage());
+                logger.error(LOG_PREFIX + "Server update failed: " + e.getMessage());
             }
         }
     }
@@ -849,9 +856,9 @@ public class MessServerListManager {
                     } catch (Exception e) {
                         if (isLoginRejected(e)) {
                             int index = accounts.indexOf(account);
-                            extension.logger().warning(LOG_PREFIX + "The login for tenant " + account.displayLabel() +
+                            logger.warning(LOG_PREFIX + "The login for tenant " + account.displayLabel() +
                                     " was rejected, re-authenticating...");
-                            extension.logger().debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
+                            logger.debug(LOG_PREFIX + "Rejection detail: " + e.getMessage());
                             if (index >= 0) {
                                 reauthenticate(account, index);
                             }
@@ -863,7 +870,7 @@ public class MessServerListManager {
                     fetchServerToken(account);
                     saveAllAccounts();
                 } catch (Exception e) {
-                    extension.logger().error(LOG_PREFIX + "Token refresh failed for account " + account.displayLabel() +
+                    logger.error(LOG_PREFIX + "Token refresh failed for account " + account.displayLabel() +
                             ": " + e.getMessage() + " (retried on the next cycle)");
                 }
             }
@@ -919,11 +926,11 @@ public class MessServerListManager {
     // ---- Config & Session Persistence ----
 
     private Path getConfigPath() {
-        return extension.dataFolder().resolve(CONFIG_FILE);
+        return dataFolder.resolve(CONFIG_FILE);
     }
 
     private Path getSessionPath() {
-        return extension.dataFolder().resolve(SESSION_FILE);
+        return dataFolder.resolve(SESSION_FILE);
     }
 
     // Global config shared by all accounts
@@ -954,7 +961,7 @@ public class MessServerListManager {
                         "# real player limits in the backend server software.\n" +
                         "max-players: 40\n");
             } catch (IOException e) {
-                extension.logger().error(LOG_PREFIX + "Failed to create config: " + e.getMessage());
+                logger.error(LOG_PREFIX + "Failed to create config: " + e.getMessage());
             }
             return;
         }
@@ -974,28 +981,28 @@ public class MessServerListManager {
                 globalServerPort = parseServerPort(portStr);
             } catch (IllegalArgumentException e) {
                 serverListEndpointAvailable = false;
-                extension.logger().error(LOG_PREFIX + "Invalid server-port in " + CONFIG_FILE + ": " +
+                logger.error(LOG_PREFIX + "Invalid server-port in " + CONFIG_FILE + ": " +
                         e.getMessage() + " Server list registration is disabled until this value is fixed and the server restarted.");
                 return;
             }
             globalServerPortConfigured = !portStr.isEmpty();
             int configuredMaxPlayers = node.node("max-players").getInt(40);
             if (configuredMaxPlayers < 1) {
-                extension.logger().warning(LOG_PREFIX + "max-players must be at least 1; using 1 instead of "
+                logger.warning(LOG_PREFIX + "max-players must be at least 1; using 1 instead of "
                         + configuredMaxPlayers + ".");
                 configuredMaxPlayers = 1;
             }
             globalMaxPlayers = configuredMaxPlayers;
         } catch (Exception e) {
-            extension.logger().error(LOG_PREFIX + "Failed to load config: " + e.getMessage());
+            logger.error(LOG_PREFIX + "Failed to load config: " + e.getMessage());
         }
     }
 
     private void loadAllAccounts() {
         try {
-            Files.createDirectories(extension.dataFolder());
+            Files.createDirectories(dataFolder);
         } catch (IOException e) {
-            extension.logger().error(LOG_PREFIX + "Failed to create data folder: " + e.getMessage());
+            logger.error(LOG_PREFIX + "Failed to create data folder: " + e.getMessage());
         }
 
         loadGlobalConfig();
@@ -1007,10 +1014,10 @@ public class MessServerListManager {
         synchronized (configFileLock) {
             try {
                 accounts.addAll(readAccounts(sessionPath, (entry, error) ->
-                        extension.logger().error(LOG_PREFIX + "Skipping malformed session account #" + entry
+                        logger.error(LOG_PREFIX + "Skipping malformed session account #" + entry
                                 + ": " + error.getMessage())));
             } catch (Exception e) {
-                extension.logger().error(LOG_PREFIX + "Failed to load sessions: " + e.getMessage());
+                logger.error(LOG_PREFIX + "Failed to load sessions: " + e.getMessage());
             }
         }
     }
@@ -1065,14 +1072,14 @@ public class MessServerListManager {
             globalServerIp = host;
         }
 
-        int port = globalServerPort > 0 ? globalServerPort : extension.geyserApi().bedrockListener().port();
+        int port = globalServerPort > 0 ? globalServerPort : geyser.bedrockListener().port();
         globalServerIp = formatIpPort(host, port);
         serverListEndpointAvailable = true;
 
         if (globalServerIpConfigured && globalServerPortConfigured) {
-            extension.logger().info(LOG_PREFIX + "Using configured server list endpoint: " + globalServerIp);
+            logger.info(LOG_PREFIX + "Using configured server list endpoint: " + globalServerIp);
         } else {
-            extension.logger().warning(LOG_PREFIX + "Using inferred server list endpoint: " + globalServerIp +
+            logger.warning(LOG_PREFIX + "Using inferred server list endpoint: " + globalServerIp +
                     ". This probably works, but may cause connection issues if the public address or external port differs. " +
                     "Set server-ip and server-port in serverlist_config.yml for reliable server list registration.");
         }
@@ -1101,7 +1108,7 @@ public class MessServerListManager {
                 }
                 AtomicFileWriter.writeString(path, sb.toString());
             } catch (Exception e) {
-                extension.logger().error(LOG_PREFIX + "Failed to save sessions: " + e.getMessage());
+                logger.error(LOG_PREFIX + "Failed to save sessions: " + e.getMessage());
             }
         }
     }
