@@ -61,6 +61,8 @@ import org.geysermc.geyser.command.defaults.SettingsCommand;
 import org.geysermc.geyser.command.defaults.StatisticsCommand;
 import org.geysermc.geyser.command.defaults.StopCommand;
 import org.geysermc.geyser.command.defaults.VersionCommand;
+import org.geysermc.geyser.education.EducationCommand;
+import org.geysermc.geyser.education.EducationServices;
 import org.geysermc.geyser.event.type.GeyserDefineCommandsEventImpl;
 import org.geysermc.geyser.extension.command.GeyserExtensionCommand;
 import org.geysermc.geyser.session.GeyserSession;
@@ -119,6 +121,11 @@ public class CommandRegistry implements EventRegistrar {
      * Map of Extensions to maps of their subcommands
      */
     private final Map<Extension, Map<String, GeyserCommand>> extensionCommands = new Object2ObjectOpenHashMap<>(0);
+
+    /**
+     * Map of the education subcommands under {@link EducationServices#COMMAND_ROOT} to their Commands
+     */
+    private final Map<String, GeyserCommand> educationCommands = new Object2ObjectOpenHashMap<>(3);
 
     /**
      * Map of root commands (that are for extensions) to Extensions
@@ -193,6 +200,8 @@ public class CommandRegistry implements EventRegistrar {
             registerBuiltInCommand(new StopCommand(geyser, "stop", "geyser.commands.stop.desc", "geyser.command.stop"));
         }
 
+        registerEducationCommands();
+
         if (!this.geyser.extensionManager().extensions().isEmpty()) {
             registerBuiltInCommand(new ExtensionsCommand(this.geyser, "extensions", "geyser.commands.extensions.desc", "geyser.command.extensions"));
         }
@@ -238,7 +247,11 @@ public class CommandRegistry implements EventRegistrar {
      * @return every Geyser and extension command registered to this command registry, once per name or alias
      */
     protected Stream<GeyserCommand> registeredCommands() {
-        return Stream.concat(commands.values().stream(), extensionCommands.values().stream().flatMap(map -> map.values().stream()));
+        return Stream.of(
+            commands.values().stream(),
+            educationCommands.values().stream(),
+            extensionCommands.values().stream().flatMap(map -> map.values().stream())
+        ).flatMap(stream -> stream);
     }
 
     /**
@@ -258,6 +271,21 @@ public class CommandRegistry implements EventRegistrar {
 
     private void registerExtensionCommand(@NonNull Extension extension, @NonNull GeyserCommand command) {
         register(command, this.extensionCommands.computeIfAbsent(extension, e -> new HashMap<>()));
+    }
+
+    /**
+     * Registers {@code /edu} the way the education extension's root was registered, with the same help
+     * command and root permission, so the commands and their permissions did not change when the
+     * extension became part of EduGeyser.
+     */
+    private void registerEducationCommands() {
+        for (GeyserCommand command : EducationCommand.all(geyser)) {
+            register(command, this.educationCommands);
+        }
+        HelpCommand help = new HelpCommand(EducationServices.COMMAND_ROOT, "help", "geyser.commands.exthelp.desc",
+            EducationCommand.HELP_PERMISSION, this.educationCommands);
+        register(help, this.educationCommands);
+        buildRootCommand(EducationCommand.ROOT_PERMISSION, help);
     }
 
     protected void register(GeyserCommand command, Map<String, GeyserCommand> commands) {
@@ -341,6 +369,10 @@ public class CommandRegistry implements EventRegistrar {
     public String description(@NonNull String command, @NonNull String locale) {
         if (command.equals(DEFAULT_ROOT_COMMAND)) {
             return GeyserLocale.getPlayerLocaleString("geyser.command.root.geyser", locale);
+        }
+        if (command.equals(EducationServices.COMMAND_ROOT)) {
+            // Fork strings are English only; the languages submodule stays at upstream
+            return "The main command for EduGeyser's Education Edition features";
         }
 
         Extension extension = extensionRootCommands.get(command);

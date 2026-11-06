@@ -74,6 +74,7 @@ import org.geysermc.geyser.api.util.PlatformType;
 import org.geysermc.geyser.command.CommandRegistry;
 import org.geysermc.geyser.configuration.GeyserConfig;
 import org.geysermc.geyser.configuration.GeyserPluginConfig;
+import org.geysermc.geyser.education.EducationServices;
 import org.geysermc.geyser.erosion.UnixSocketClientListener;
 import org.geysermc.geyser.event.GeyserEventBus;
 import org.geysermc.geyser.event.type.SessionDisconnectEventImpl;
@@ -189,6 +190,7 @@ public class GeyserImpl implements GeyserApi, EventRegistrar {
 
     private NethernetManagerImpl nethernetManagerImpl;
     private EducationUuidScheme educationUuidScheme = EducationUuidScheme.MODERN;
+    private @Nullable EducationServices educationServices;
     private final GeyserBootstrap bootstrap;
 
     private final GeyserEventBus eventBus;
@@ -289,6 +291,8 @@ public class GeyserImpl implements GeyserApi, EventRegistrar {
         // Load the education UUID scheme early; a misconfigured scheme aborts startup
         // rather than risk silently re-IDing education players.
         this.educationUuidScheme = EducationUuidSchemeLoader.load(bootstrap.getConfigFolder(), logger);
+        // Also loads the tenant whitelist, which must be in place before players can connect
+        this.educationServices = new EducationServices(this);
 
         eventBus.subscribe(this, GeyserDefineCustomBlocksEvent.class, BuiltInMappings::registerBlocks);
         eventBus.subscribe(this, GeyserDefineCustomItemsEvent.class, BuiltInMappings::registerItems);
@@ -527,6 +531,8 @@ public class GeyserImpl implements GeyserApi, EventRegistrar {
         if (isReloading) {
             this.eventBus.fire(new GeyserPostReloadEvent(this.extensionManager, this.eventBus));
         } else {
+            // Where the education extension started; a reload leaves join codes and the server list running
+            educationServices.start();
             this.eventBus.fire(new GeyserPostInitializeEvent(this.extensionManager, this.eventBus));
         }
 
@@ -755,6 +761,8 @@ public class GeyserImpl implements GeyserApi, EventRegistrar {
         if (isEnabled) {
             this.disable();
         }
+
+        runIfNonNull(educationServices, EducationServices::shutdown);
 
         // Disable extensions, fire the shutdown event
         this.eventBus.fire(new GeyserShutdownEvent(this.extensionManager, this.eventBus));

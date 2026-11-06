@@ -129,6 +129,7 @@ import org.geysermc.geyser.api.util.PlatformType;
 import org.geysermc.geyser.command.CommandRegistry;
 import org.geysermc.geyser.command.GeyserCommandSource;
 import org.geysermc.geyser.configuration.GeyserConfig;
+import org.geysermc.geyser.education.EducationServices;
 import org.geysermc.geyser.entity.EntitySpectateHelper;
 import org.geysermc.geyser.entity.GeyserEntityData;
 import org.geysermc.geyser.entity.VanillaEntities;
@@ -1215,6 +1216,12 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
      * After getting whatever credentials needed, we attempt to join the Java server.
      */
     private void connectDownstream() {
+        EducationServices education = geyser.getEducationServices();
+        if (educationClient && education != null && !education.isTenantAllowed(educationTenantId)) {
+            disconnect("Your organization is not allowed on this server.");
+            return;
+        }
+
         SessionLoginEvent loginEvent = new SessionLoginEvent(this, remoteServer, new Object2ObjectOpenHashMap<>());
         GeyserImpl.getInstance().eventBus().fire(loginEvent);
         if (loginEvent.isCancelled()) {
