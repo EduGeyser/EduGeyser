@@ -953,8 +953,9 @@ class MessServerListManager {
                         "# Public IP or hostname (e.g. \"mc.example.com\").\n" +
                         "# Leave empty to auto-detect.\n" +
                         "server-ip: \"\"\n\n" +
-                        "# Port players connect with. Leave empty to use Geyser's port.\n" +
-                        "# Only set this if the external port differs from Geyser's (e.g. when using playit.gg).\n" +
+                        "# TCP port of HTTP signaling, which players joining from the server list connect to.\n" +
+                        "# Leave empty to use Geyser's HTTP signaling port. Only set this if players reach\n" +
+                        "# that port through a different external port.\n" +
                         "server-port: \"\"\n\n" +
                         "# Maximum players shown in the server list. The shown player count is\n" +
                         "# capped just below this so the server always stays joinable; enforce\n" +
@@ -1072,7 +1073,8 @@ class MessServerListManager {
             globalServerIp = host;
         }
 
-        int port = globalServerPort > 0 ? globalServerPort : geyser.bedrockListener().port();
+        // Server list joins start with HTTP signaling, which can have a TCP port of its own
+        int port = globalServerPort > 0 ? globalServerPort : geyser.config().bedrock().signalingPort();
         globalServerIp = formatIpPort(host, port);
         serverListEndpointAvailable = true;
 
