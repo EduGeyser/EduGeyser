@@ -405,6 +405,7 @@ class JoinCodeManager {
 
     public void addAccount(CommandSource source) {
         JoinCodeAccount account = new JoinCodeAccount();
+        account.awaitingFirstSignIn = true;
         int index = accounts.size();
         accounts.add(account);
         source.sendMessage(LOG_PREFIX + "Starting device code flow for new join code #" + (index + 1) + "...");
@@ -680,6 +681,7 @@ class JoinCodeManager {
             account.refreshToken = tokens.refreshToken();
             account.accessTokenExpires = tokens.accessTokenExpires();
             account.extractTokenClaims();
+            account.awaitingFirstSignIn = false;
             logger.debug(LOG_PREFIX + "Account #" + (index + 1)
                     + " authenticated as " + account.displayLabel());
         });

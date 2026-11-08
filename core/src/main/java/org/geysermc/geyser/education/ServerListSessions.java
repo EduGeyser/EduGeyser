@@ -85,6 +85,9 @@ final class ServerListSessions {
         sb.append("# Managed automatically. Do not edit.\n\n");
         sb.append("accounts:\n");
         for (ServerListAccount a : accounts) {
+            if (a.awaitingFirstSignIn) {
+                continue;
+            }
             sb.append("  - server-id: ").append(quoted(a.serverId)).append("\n");
             sb.append("    refresh-token: ").append(quoted(a.refreshToken)).append("\n");
             sb.append("    access-token: ").append(quoted(a.accessToken)).append("\n");

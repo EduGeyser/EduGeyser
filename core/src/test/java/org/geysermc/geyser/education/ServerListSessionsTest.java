@@ -64,4 +64,19 @@ class ServerListSessionsTest {
         assertEquals("third", accounts.get(1).serverId);
         assertEquals("third-refresh", accounts.get(1).refreshToken);
     }
+
+    @Test
+    void leavesOutAnAccountWhoseFirstSignInHasNotCompleted() throws IOException {
+        Path sessions = temporaryDirectory.resolve("sessions.yml");
+        ServerListAccount signedIn = new ServerListAccount();
+        signedIn.refreshToken = "signed-in";
+        ServerListAccount pending = new ServerListAccount();
+        pending.awaitingFirstSignIn = true;
+
+        ServerListSessions.write(sessions, List.of(signedIn, pending));
+        List<ServerListAccount> accounts = ServerListSessions.read(sessions, (entry, error) -> { });
+
+        assertEquals(1, accounts.size());
+        assertEquals("signed-in", accounts.get(0).refreshToken);
+    }
 }

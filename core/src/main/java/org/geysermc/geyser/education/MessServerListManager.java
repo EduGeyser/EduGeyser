@@ -408,6 +408,7 @@ class MessServerListManager {
         }
 
         ServerListAccount account = new ServerListAccount();
+        account.awaitingFirstSignIn = true;
         int index = accounts.size();
         accounts.add(account);
         source.sendMessage(LOG_PREFIX + "Starting device code flow for new account #" + (index + 1) + "...");
@@ -519,6 +520,7 @@ class MessServerListManager {
             account.eduRefreshToken = eduTokens.refreshToken();
             account.eduAccessTokenExpires = eduTokens.accessTokenExpires();
             account.extractTokenClaims();
+            account.awaitingFirstSignIn = false;
             logger.debug(LOG_PREFIX + "Both authentications successful (" + account.displayLabel() + ")!");
         });
     }

@@ -61,6 +61,11 @@ class JoinCodeAccount {
     volatile @Nullable DiscoveryClient discoveryClient;
     volatile boolean active = false;
     volatile boolean rehosting = false;
+    /**
+     * Added with {@code /edu joincode add}, and its sign in has not completed yet. Such an account is not saved,
+     * so a sign in abandoned by a shutdown does not ask for a new one on every later start.
+     */
+    volatile boolean awaitingFirstSignIn = false;
 
     /**
      * Extract the tenant ID from the Discovery server token (first pipe segment).

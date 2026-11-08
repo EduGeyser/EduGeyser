@@ -63,4 +63,19 @@ class JoinCodeSessionsTest {
         assertEquals("first", accounts.get(0).refreshToken);
         assertEquals("third", accounts.get(1).refreshToken);
     }
+
+    @Test
+    void leavesOutAnAccountWhoseFirstSignInHasNotCompleted() throws IOException {
+        Path sessions = temporaryDirectory.resolve("sessions.yml");
+        JoinCodeAccount signedIn = new JoinCodeAccount();
+        signedIn.refreshToken = "signed-in";
+        JoinCodeAccount pending = new JoinCodeAccount();
+        pending.awaitingFirstSignIn = true;
+
+        JoinCodeSessions.write(sessions, List.of(signedIn, pending));
+        List<JoinCodeAccount> accounts = JoinCodeSessions.read(sessions, (entry, error) -> { });
+
+        assertEquals(1, accounts.size());
+        assertEquals("signed-in", accounts.get(0).refreshToken);
+    }
 }

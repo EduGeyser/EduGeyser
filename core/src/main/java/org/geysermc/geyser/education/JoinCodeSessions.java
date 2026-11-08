@@ -85,6 +85,9 @@ final class JoinCodeSessions {
         sb.append("# Managed automatically. Do not edit.\n\n");
         sb.append("accounts:\n");
         for (JoinCodeAccount a : accounts) {
+            if (a.awaitingFirstSignIn) {
+                continue;
+            }
             sb.append("  - refresh-token: ").append(quoted(a.refreshToken)).append("\n");
             sb.append("    access-token: ").append(quoted(a.accessToken)).append("\n");
             sb.append("    access-token-expires: ").append(a.accessTokenExpires).append("\n");

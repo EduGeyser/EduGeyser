@@ -55,6 +55,11 @@ class ServerListAccount {
     volatile @Nullable String tenantId;
     volatile @Nullable String upn;
     volatile boolean active = false;
+    /**
+     * Added with {@code /edu serverlist add}, and its two sign ins have not completed yet. Such an account is not saved,
+     * so a sign in abandoned by a shutdown does not ask for a new one on every later start.
+     */
+    volatile boolean awaitingFirstSignIn = false;
 
     // Update cadence: the player count last successfully reported to MESS and when.
     // -1 forces a send on the first tick after hosting.
