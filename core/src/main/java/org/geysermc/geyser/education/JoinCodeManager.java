@@ -426,9 +426,13 @@ class JoinCodeManager {
                             source.sendMessage(LOG_PREFIX + "Link: " + DiscoveryClient.createShareLink(account.passcode));
                         }
                     } catch (Exception e) {
-                        logger.error(LOG_PREFIX + "Failed to start join code: " + e.getMessage());
-                        accounts.remove(account);
-                        source.sendMessage(LOG_PREFIX + "Failed: " + e.getMessage());
+                        // Signed in, but hosting failed (NetherNet down, no connection ID yet,
+                        // Discovery unavailable): keep the sign in and retry, as the unattended flow does
+                        logger.error(LOG_PREFIX + "Failed to start join code #" + (index + 1) + ": " + e.getMessage()
+                                + " (sign in kept; retrying automatically)");
+                        source.sendMessage(LOG_PREFIX + "Signed in, but the join code could not be hosted yet: "
+                                + e.getMessage() + ". EduGeyser keeps trying and logs the code once it is active.");
+                        scheduleRestoreRetry(account, index);
                     }
                 }).exceptionally(ex -> {
                     logger.error(LOG_PREFIX + "Auth failed: " + ex.getMessage());
