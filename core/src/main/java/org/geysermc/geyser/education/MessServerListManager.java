@@ -34,18 +34,14 @@ import org.geysermc.geyser.api.command.CommandSource;
 import org.geysermc.geyser.ping.GeyserPingInfo;
 import org.geysermc.geyser.ping.IGeyserPingPassthrough;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
 import java.net.InetAddress;
-import java.net.URI;
 import java.net.URLEncoder;
+import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -75,7 +71,6 @@ class MessServerListManager {
     private static final String SESSION_FILE = "sessions_serverlist.yml";
     private static final String LOG_PREFIX = "[EduServerList] ";
     private static final String DEFAULT_SERVER_NAME = "Server Name";
-    private static final int HTTP_TIMEOUT = 15000;
     private static final long TOKEN_EXPIRY_BUFFER_SECONDS = 60;
     private static final long RESTORE_RETRY_INTERVAL_SECONDS = 100;
     // Dehosting at shutdown is a courtesy: MESS drops a server from the list on
@@ -83,7 +78,8 @@ class MessServerListManager {
     // of the server's shutdown, however slow or hung the remote side is.
     private static final long SHUTDOWN_QUIESCENCE_BUDGET_MILLIS = 1000;
     private static final long SHUTDOWN_DEHOST_BUDGET_MILLIS = 2000;
-    private static final int SHUTDOWN_HTTP_TIMEOUT_MILLIS = 1500;
+    private static final Duration SHUTDOWN_HTTP_TIMEOUT = Duration.ofMillis(1500);
+    private static final Duration PUBLIC_IP_TIMEOUT = Duration.ofSeconds(5);
     private static final int MESS_HEALTH_OPTIMAL = 2;
     // The server list tile only changes visually with the player count, so updates are
     // sent on change. MESS quietly decays the DISPLAYED health of servers whose last
@@ -739,11 +735,11 @@ class MessServerListManager {
     }
 
     private void dehostServer(ServerListAccount account) throws IOException {
-        dehostServer(account, HTTP_TIMEOUT);
+        dehostServer(account, EducationHttp.DEFAULT_TIMEOUT);
     }
 
-    private void dehostServer(ServerListAccount account, int timeoutMillis) throws IOException {
-        postEmptyWithAuth(MESS_BASE + "/server/dehost", account.serverToken, timeoutMillis);
+    private void dehostServer(ServerListAccount account, Duration timeout) throws IOException {
+        postEmptyWithAuth(MESS_BASE + "/server/dehost", account.serverToken, timeout);
         account.active = false;
     }
 
@@ -764,7 +760,7 @@ class MessServerListManager {
                 return;
             }
             try {
-                dehostServer(account, SHUTDOWN_HTTP_TIMEOUT_MILLIS);
+                dehostServer(account, SHUTDOWN_HTTP_TIMEOUT);
             } catch (Exception e) {
                 logger.debug(LOG_PREFIX + "Could not dehost account " + account.displayLabel() +
                         " at shutdown: " + e.getMessage());
@@ -1164,19 +1160,14 @@ class MessServerListManager {
 
     private @Nullable String detectPublicIp() {
         for (String service : PUBLIC_IP_SERVICES) {
-            HttpURLConnection con = null;
             try {
-                con = (HttpURLConnection) URI.create(service).toURL().openConnection();
-                con.setRequestMethod("GET");
-                con.setConnectTimeout(5000);
-                con.setReadTimeout(5000);
-                if (con.getResponseCode() == 200) {
-                    String ip = readStream(con.getInputStream()).trim();
+                EducationHttp.Response response = EducationHttp.send(EducationHttp.request(service).GET().build(),
+                        PUBLIC_IP_TIMEOUT);
+                if (response.status() == 200) {
+                    String ip = response.body().trim();
                     if (isValidDetectedIp(ip)) return ip;
                 }
             } catch (Exception ignored) {
-            } finally {
-                if (con != null) con.disconnect();
             }
         }
         return null;
@@ -1201,19 +1192,7 @@ class MessServerListManager {
     // ---- HTTP Helpers ----
 
     private String getWithAuth(String url, String bearerToken) throws IOException {
-        HttpURLConnection con = (HttpURLConnection) URI.create(url).toURL().openConnection();
-        try {
-            con.setRequestMethod("GET");
-            con.setRequestProperty("Authorization", "Bearer " + bearerToken);
-            con.setRequestProperty("x-request-id", UUID.randomUUID().toString());
-            con.setConnectTimeout(HTTP_TIMEOUT);
-            con.setReadTimeout(HTTP_TIMEOUT);
-            int code = con.getResponseCode();
-            if (code >= 400) throw new IOException("HTTP " + code + ": " + readStream(con.getErrorStream()));
-            return readStream(con.getInputStream());
-        } finally {
-            con.disconnect();
-        }
+        return sendWithAuth(EducationHttp.request(url).GET(), bearerToken, EducationHttp.DEFAULT_TIMEOUT);
     }
 
     private void postJsonWithAuth(String url, String bearerToken, String jsonBody) throws IOException {
@@ -1221,60 +1200,29 @@ class MessServerListManager {
     }
 
     private void postJsonWithAuth(String url, String bearerToken, String jsonBody, Map<String, String> extraHeaders) throws IOException {
-        HttpURLConnection con = (HttpURLConnection) URI.create(url).toURL().openConnection();
-        try {
-            con.setRequestMethod("POST");
-            con.setRequestProperty("Content-Type", "application/json");
-            con.setRequestProperty("Authorization", "Bearer " + bearerToken);
-            con.setRequestProperty("x-request-id", UUID.randomUUID().toString());
-            for (Map.Entry<String, String> h : extraHeaders.entrySet()) {
-                con.setRequestProperty(h.getKey(), h.getValue());
-            }
-            con.setConnectTimeout(HTTP_TIMEOUT);
-            con.setReadTimeout(HTTP_TIMEOUT);
-            con.setDoOutput(true);
-            try (OutputStream os = con.getOutputStream()) {
-                os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
-            }
-            int code = con.getResponseCode();
-            if (code >= 400) throw new IOException("HTTP " + code + ": " + readStream(con.getErrorStream()));
-        } finally {
-            con.disconnect();
-        }
+        HttpRequest.Builder builder = EducationHttp.request(url)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
+        extraHeaders.forEach(builder::header);
+        sendWithAuth(builder, bearerToken, EducationHttp.DEFAULT_TIMEOUT);
     }
 
     private String postEmptyWithAuth(String url, String bearerToken) throws IOException {
-        return postEmptyWithAuth(url, bearerToken, HTTP_TIMEOUT);
+        return postEmptyWithAuth(url, bearerToken, EducationHttp.DEFAULT_TIMEOUT);
     }
 
-    private String postEmptyWithAuth(String url, String bearerToken, int timeoutMillis) throws IOException {
-        HttpURLConnection con = (HttpURLConnection) URI.create(url).toURL().openConnection();
-        try {
-            con.setRequestMethod("POST");
-            con.setRequestProperty("Authorization", "Bearer " + bearerToken);
-            con.setRequestProperty("x-request-id", UUID.randomUUID().toString());
-            con.setConnectTimeout(timeoutMillis);
-            con.setReadTimeout(timeoutMillis);
-            con.setDoOutput(true);
-            try (OutputStream os = con.getOutputStream()) {
-                os.write(new byte[0]);
-            }
-            int code = con.getResponseCode();
-            if (code >= 400) throw new IOException("HTTP " + code + ": " + readStream(con.getErrorStream()));
-            return readStream(con.getInputStream());
-        } finally {
-            con.disconnect();
+    private String postEmptyWithAuth(String url, String bearerToken, Duration timeout) throws IOException {
+        return sendWithAuth(EducationHttp.request(url).POST(HttpRequest.BodyPublishers.noBody()), bearerToken, timeout);
+    }
+
+    private static String sendWithAuth(HttpRequest.Builder builder, String bearerToken, Duration timeout) throws IOException {
+        EducationHttp.Response response = EducationHttp.send(builder
+                .header("Authorization", "Bearer " + bearerToken)
+                .header("x-request-id", UUID.randomUUID().toString())
+                .build(), timeout);
+        if (response.failed()) {
+            throw new IOException("HTTP " + response.status() + ": " + response.body());
         }
+        return response.body();
     }
-
-    private String readStream(@Nullable InputStream stream) throws IOException {
-        if (stream == null) return "";
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line);
-            return sb.toString();
-        }
-    }
-
 }

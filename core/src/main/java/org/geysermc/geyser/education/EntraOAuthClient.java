@@ -29,14 +29,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URI;
 import java.net.URLEncoder;
+import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
@@ -53,7 +48,6 @@ final class EntraOAuthClient {
 
     private static final String SCOPE = "16556bfc-5102-43c9-a82a-3ea5e4810689/.default offline_access";
     private static final String ENTRA_BASE = "https://login.microsoftonline.com/organizations/oauth2/v2.0";
-    private static final int HTTP_TIMEOUT = 15000;
 
     private final ScheduledExecutorService scheduler;
     private final BooleanSupplier shutdownRequested;
@@ -191,27 +185,14 @@ final class EntraOAuthClient {
     }
 
     private static JsonObject postForm(String url, String formBody) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
-        try {
-            connection.setRequestMethod("POST");
-            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-            connection.setConnectTimeout(HTTP_TIMEOUT);
-            connection.setReadTimeout(HTTP_TIMEOUT);
-            connection.setDoOutput(true);
-            try (OutputStream output = connection.getOutputStream()) {
-                output.write(formBody.getBytes(StandardCharsets.UTF_8));
-            }
-
-            int status = connection.getResponseCode();
-            if (status >= 400) {
-                throw oauthError(status, readStream(connection.getErrorStream()));
-            }
-            try (InputStreamReader reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
-                return JsonParser.parseReader(reader).getAsJsonObject();
-            }
-        } finally {
-            connection.disconnect();
+        EducationHttp.Response response = EducationHttp.send(EducationHttp.request(url)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.ofString(formBody, StandardCharsets.UTF_8))
+            .build());
+        if (response.failed()) {
+            throw oauthError(response.status(), response.body());
         }
+        return JsonParser.parseString(response.body()).getAsJsonObject();
     }
 
     private static OAuthException oauthError(int status, String responseBody) {
@@ -232,16 +213,6 @@ final class EntraOAuthClient {
         String description = response.has("error_description")
                 ? response.get("error_description").getAsString() : response.toString();
         throw new OAuthException(status, code, description);
-    }
-
-    private static String readStream(@Nullable InputStream stream) throws IOException {
-        if (stream == null) return "";
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-            StringBuilder result = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) result.append(line);
-            return result.toString();
-        }
     }
 
     record DeviceAuthorization(String clientId, String deviceCode, String userCode,

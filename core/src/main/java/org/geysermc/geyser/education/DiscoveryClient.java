@@ -30,13 +30,8 @@ import com.google.gson.JsonParser;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.geysermc.geyser.GeyserLogger;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URI;
+import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Map;
@@ -55,7 +50,6 @@ class DiscoveryClient {
     // deliberately leaves authoritative capacity enforcement to the backend,
     // so keep the initial reported count (1) safely below this protocol value.
     private static final int HOST_MAX_PLAYERS = 40;
-    private static final int HTTP_TIMEOUT = 15000;
 
     /**
      * Outcome of a heartbeat, classified so callers can tell a dead registration
@@ -268,44 +262,14 @@ class DiscoveryClient {
     }
 
     private static @Nullable JsonObject post(DiscoveryRequest request) throws IOException {
-        HttpURLConnection con = (HttpURLConnection) URI.create(request.url()).toURL().openConnection();
-        try {
-            con.setRequestMethod("POST");
-            for (Map.Entry<String, String> header : request.headers().entrySet()) {
-                con.setRequestProperty(header.getKey(), header.getValue());
-            }
-            con.setConnectTimeout(HTTP_TIMEOUT);
-            con.setReadTimeout(HTTP_TIMEOUT);
-            con.setDoOutput(true);
-
-            try (OutputStream os = con.getOutputStream()) {
-                os.write(request.jsonBody().getBytes(StandardCharsets.UTF_8));
-            }
-
-            int code = con.getResponseCode();
-            if (code >= 400) {
-                String err = readStream(con.getErrorStream());
-                throw new HttpStatusException(code, "HTTP " + code + ": " + err);
-            }
-            if (request.expectsJsonResponse()) {
-                try (InputStreamReader isr = new InputStreamReader(con.getInputStream(), StandardCharsets.UTF_8)) {
-                    return JsonParser.parseReader(isr).getAsJsonObject();
-                }
-            }
-            return null;
-        } finally {
-            con.disconnect();
+        HttpRequest.Builder builder = EducationHttp.request(request.url())
+            .POST(HttpRequest.BodyPublishers.ofString(request.jsonBody(), StandardCharsets.UTF_8));
+        request.headers().forEach(builder::header);
+        EducationHttp.Response response = EducationHttp.send(builder.build());
+        if (response.failed()) {
+            throw new HttpStatusException(response.status(), "HTTP " + response.status() + ": " + response.body());
         }
-    }
-
-    private static String readStream(@Nullable InputStream stream) throws IOException {
-        if (stream == null) return "";
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line);
-            return sb.toString();
-        }
+        return request.expectsJsonResponse() ? JsonParser.parseString(response.body()).getAsJsonObject() : null;
     }
 
     record DiscoveryRequest(String url, Map<String, String> headers,
