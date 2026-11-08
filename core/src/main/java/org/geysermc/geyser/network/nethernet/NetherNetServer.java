@@ -287,7 +287,7 @@ public class NetherNetServer {
 
         // Fetched here, after HTTP signaling serves, rather than left to the
         // Xbox source's first attempt: callers read the pmid as soon as this
-        // returns (the extension registers join codes with it). The source
+        // returns (join codes register with it). The source
         // starts only afterwards, since PlayFabTokenManager takes one
         // authentication at a time; its first attempt reuses this token.
         String mcToken = tokenManager.authenticate();
