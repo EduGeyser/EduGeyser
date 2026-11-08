@@ -30,7 +30,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.geysermc.geyser.GeyserImpl;
 import org.geysermc.geyser.GeyserLogger;
 import org.geysermc.geyser.api.command.CommandSource;
-import org.geysermc.geyser.api.network.NethernetManager;
+import org.geysermc.geyser.network.nethernet.NethernetManagerImpl;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -103,12 +103,6 @@ class JoinCodeManager {
             return;
         }
         loadAllAccounts();
-
-        // Start the Nethernet server via Geyser's API
-        if (!ensureNethernet()) {
-            logger.error(LOG_PREFIX + "Nethernet server failed to start. " +
-                    "Connection ID and join codes will not work.");
-        }
 
         // Restore existing accounts
         for (int i = 0; i < accounts.size(); i++) {
@@ -274,8 +268,8 @@ class JoinCodeManager {
     }
 
     private void completeAuthFlow(JoinCodeAccount account, int index) throws Exception {
-        if (!ensureNethernet()) {
-            throw new IOException("Nethernet server not available");
+        if (!nethernetRunning()) {
+            throw new IOException("NetherNet is not running");
         }
 
         NetworkIdParts parts = requireNetworkIdParts();
@@ -495,19 +489,16 @@ class JoinCodeManager {
                 (" " + account.displayLabel()));
     }
 
-    // ---- Nethernet (via Geyser API) ----
+    // ---- Nethernet ----
 
-    private boolean ensureNethernet() {
-        NethernetManager manager = geyser.nethernetManager();
-        if (manager == null) {
-            logger.error(LOG_PREFIX + "Nethernet transport is not available. " +
-                    "Check that WebRTC native libraries are present and the connection ID file is valid.");
-            return false;
-        }
-        if (manager.isRunning()) {
-            return true;
-        }
-        return manager.start();
+    /**
+     * Core starts NetherNet before the join codes and after every reload, and logs why when it
+     * cannot. Join codes only use it: an account that finds it stopped retries with the restore
+     * loop.
+     */
+    private boolean nethernetRunning() {
+        NethernetManagerImpl manager = geyser.getNethernetManagerImpl();
+        return manager != null && manager.isRunning();
     }
 
     /**
@@ -538,7 +529,7 @@ class JoinCodeManager {
     }
 
     private @Nullable NetworkIdParts getNetworkIdParts() {
-        NethernetManager manager = geyser.nethernetManager();
+        NethernetManagerImpl manager = geyser.getNethernetManagerImpl();
         if (manager == null) {
             return null;
         }
@@ -551,16 +542,14 @@ class JoinCodeManager {
     }
 
     /**
-     * Both halves are available the moment ensureNethernet() has returned
-     * true: the manager's start() runs the whole PlayFab chain synchronously
-     * and the pmid comes out of exactly that MCToken. A missing pmid means
-     * the MCToken carries no pmid claim at all, which waiting cannot fix, so
-     * this fails immediately rather than retrying.
+     * The pmid is missing while PlayFab has not handed out an MCToken yet,
+     * which NetherNet keeps retrying in the background, or when the MCToken
+     * has no pmid claim. Callers fail and retry later instead of waiting here.
      */
     private NetworkIdParts requireNetworkIdParts() throws IOException {
         NetworkIdParts parts = getNetworkIdParts();
         if (parts == null) {
-            throw new IOException("no connection id or pmid available (MCToken without a pmid claim?)");
+            throw new IOException("no connection ID yet: NetherNet has no MCToken with a pmid");
         }
         return parts;
     }
@@ -744,7 +733,7 @@ class JoinCodeManager {
     }
 
     private void forceRebuild(CommandSource source) {
-        NethernetManager manager = geyser.nethernetManager();
+        NethernetManagerImpl manager = geyser.getNethernetManagerImpl();
         if (manager == null || !manager.isRunning()) {
             source.sendMessage(LOG_PREFIX + "Nethernet server not running.");
             return;
@@ -761,7 +750,7 @@ class JoinCodeManager {
 
     private void showStatus(CommandSource source) {
         source.sendMessage(LOG_PREFIX + "=== Join Codes ===");
-        NethernetManager manager = geyser.nethernetManager();
+        NethernetManagerImpl manager = geyser.getNethernetManagerImpl();
         String connectionId = getFullConnectionId();
         source.sendMessage("  Connection ID: "
                 + (connectionId != null
