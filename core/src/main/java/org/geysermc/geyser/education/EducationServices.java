@@ -30,6 +30,9 @@ import org.geysermc.geyser.GeyserImpl;
 import org.geysermc.geyser.api.command.CommandSource;
 
 import java.nio.file.Path;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Owns the Education Edition connection features: join codes, the Education Edition server
@@ -46,10 +49,16 @@ public final class EducationServices {
     /** Root command of the education commands, for example {@code /edu joincode}. */
     public static final String COMMAND_ROOT = "edu";
     static final String DATA_FOLDER_NAME = "education";
+    /** Every task blocks on a Microsoft API, so a slow one must leave threads for the rest. */
+    private static final int SCHEDULER_THREADS = 8;
+    private static final long SHUTDOWN_WAIT_SECONDS = 5;
 
     private final GeyserImpl geyser;
     private final Path dataFolder;
     private final TenantWhitelist tenantWhitelist;
+    /** Runs the work of both features; its threads start on demand. */
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(SCHEDULER_THREADS,
+        Thread.ofPlatform().name("EduGeyser education ", 1).daemon(true).factory());
     private volatile @Nullable MessServerListManager serverListManager;
     private volatile @Nullable JoinCodeManager joinCodeManager;
 
@@ -65,11 +74,11 @@ public final class EducationServices {
      * public IP for the server list.
      */
     public void start() {
-        MessServerListManager serverList = new MessServerListManager(geyser, dataFolder);
+        MessServerListManager serverList = new MessServerListManager(geyser, dataFolder, scheduler);
         this.serverListManager = serverList;
         serverList.initialize();
 
-        JoinCodeManager joinCodes = new JoinCodeManager(geyser, dataFolder);
+        JoinCodeManager joinCodes = new JoinCodeManager(geyser, dataFolder, scheduler);
         this.joinCodeManager = joinCodes;
         joinCodes.initialize();
     }
@@ -82,6 +91,16 @@ public final class EducationServices {
         MessServerListManager serverList = this.serverListManager;
         if (serverList != null) {
             serverList.shutdown();
+        }
+
+        // The features cancelled their own tasks; this interrupts what still runs
+        scheduler.shutdownNow();
+        try {
+            if (!scheduler.awaitTermination(SHUTDOWN_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                geyser.getLogger().debug("Some education tasks were still running at shutdown.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

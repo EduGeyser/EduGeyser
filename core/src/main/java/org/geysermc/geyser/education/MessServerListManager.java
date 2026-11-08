@@ -60,7 +60,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 
@@ -114,11 +113,14 @@ class MessServerListManager {
     private final ShutdownBarrier shutdownBarrier = new ShutdownBarrier();
     private volatile boolean serverListEndpointAvailable = true;
 
-    MessServerListManager(GeyserImpl geyser, Path dataFolder) {
+    /**
+     * @param scheduler shared with the join codes; {@link EducationServices} owns and stops it
+     */
+    MessServerListManager(GeyserImpl geyser, Path dataFolder, ScheduledExecutorService scheduler) {
         this.geyser = geyser;
         this.logger = geyser.getLogger();
         this.dataFolder = dataFolder;
-        this.scheduler = Executors.newScheduledThreadPool(4);
+        this.scheduler = scheduler;
         this.oauthClient = new EntraOAuthClient(scheduler, shutdownBarrier::isShutdownRequested);
     }
 
@@ -172,16 +174,6 @@ class MessServerListManager {
                     "the server list tiles will expire on their own.");
         }
         saveAllAccounts();
-
-        scheduler.shutdownNow();
-        try {
-            if (!scheduler.awaitTermination(5, TimeUnit.SECONDS)) {
-                logger.warning(LOG_PREFIX + "Some authentication tasks did not terminate within 5 seconds.");
-            }
-        } catch (InterruptedException e) {
-            scheduler.shutdownNow();
-            Thread.currentThread().interrupt();
-        }
     }
 
     // ---- Auth Flow (per account) ----

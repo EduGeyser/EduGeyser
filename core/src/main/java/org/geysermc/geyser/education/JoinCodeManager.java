@@ -41,7 +41,6 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -82,11 +81,14 @@ class JoinCodeManager {
     private String worldName = "World Name";
     private String hostName = "Server Name";
 
-    JoinCodeManager(GeyserImpl geyser, Path dataFolder) {
+    /**
+     * @param scheduler shared with the server list; {@link EducationServices} owns and stops it
+     */
+    JoinCodeManager(GeyserImpl geyser, Path dataFolder, ScheduledExecutorService scheduler) {
         this.geyser = geyser;
         this.logger = geyser.getLogger();
         this.dataFolder = dataFolder;
-        this.scheduler = Executors.newScheduledThreadPool(4);
+        this.scheduler = scheduler;
         this.oauthClient = new EntraOAuthClient(scheduler, () -> shutdownRequested);
     }
 
@@ -135,14 +137,6 @@ class JoinCodeManager {
         // is owned by Geyser.
 
         saveAllAccounts();
-        scheduler.shutdown();
-        try {
-            if (!scheduler.awaitTermination(5, TimeUnit.SECONDS)) {
-                scheduler.shutdownNow();
-            }
-        } catch (InterruptedException e) {
-            scheduler.shutdownNow();
-        }
     }
 
     // ---- Auth Flow (per account) ----
