@@ -696,32 +696,9 @@ class JoinCodeManager {
         saveAllAccounts();
     }
 
-    // ---- Command Handler ----
+    // ---- Commands ----
 
-    public void handleCommand(CommandSource source, String[] args) {
-        if (args.length == 0) {
-            showStatus(source);
-            return;
-        }
-        switch (args[0].toLowerCase()) {
-            case "add" -> addAccount(source);
-            case "remove" -> {
-                if (args.length < 2) {
-                    source.sendMessage(LOG_PREFIX + "Usage: /edu joincode remove <number>");
-                    return;
-                }
-                try {
-                    removeAccount(source, Integer.parseInt(args[1]));
-                } catch (NumberFormatException e) {
-                    source.sendMessage(LOG_PREFIX + "Invalid number: " + args[1]);
-                }
-            }
-            case "rebuild" -> forceRebuild(source);
-            default -> showStatus(source);
-        }
-    }
-
-    private void forceRebuild(CommandSource source) {
+    void forceRebuild(CommandSource source) {
         NethernetManagerImpl manager = geyser.getNethernetManagerImpl();
         if (manager == null || !manager.isRunning()) {
             source.sendMessage(LOG_PREFIX + "Nethernet server not running.");
@@ -737,7 +714,7 @@ class JoinCodeManager {
         });
     }
 
-    private void showStatus(CommandSource source) {
+    void showStatus(CommandSource source) {
         source.sendMessage(LOG_PREFIX + "=== Join Codes ===");
         NethernetManagerImpl manager = geyser.getNethernetManagerImpl();
         String connectionId = getFullConnectionId();

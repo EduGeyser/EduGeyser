@@ -25,23 +25,22 @@
 
 package org.geysermc.geyser.education;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.geysermc.geyser.GeyserImpl;
-import org.geysermc.geyser.api.command.CommandSource;
 import org.geysermc.geyser.command.GeyserCommand;
 import org.geysermc.geyser.command.GeyserCommandSource;
-import org.incendo.cloud.CommandManager;
 import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.description.CommandDescription;
 
 import java.util.List;
-
-import static org.incendo.cloud.parser.standard.StringParser.greedyStringParser;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 
 /**
- * A subcommand of {@code /edu}. Names, permissions, descriptions and argument parsing match
- * the commands the education extension registered, so existing permission setups keep working.
+ * A subcommand of {@code /edu}. Names and permissions match the commands the education extension
+ * registered, so existing permission setups keep working.
  */
-public final class EducationCommand extends GeyserCommand {
+public abstract sealed class EducationCommand extends GeyserCommand permits JoinCodeCommand, ServerListCommand {
 
     /** Root permission Geyser generated for the extension's {@code /edu} root command. */
     public static final String ROOT_PERMISSION = "geyser.extension." + EducationServices.COMMAND_ROOT + ".command";
@@ -49,22 +48,15 @@ public final class EducationCommand extends GeyserCommand {
     public static final String HELP_PERMISSION = "geyser.command.exthelp." + EducationServices.COMMAND_ROOT;
 
     private final GeyserImpl geyser;
-    private final Handler handler;
 
-    private EducationCommand(GeyserImpl geyser, String name, String description, String permission, Handler handler) {
+    EducationCommand(GeyserImpl geyser, String name, String description, String permission) {
         // No permission default, like the extension commands
         super(name, description, permission, null);
         this.geyser = geyser;
-        this.handler = handler;
     }
 
     public static List<GeyserCommand> all(GeyserImpl geyser) {
-        return List.of(
-            new EducationCommand(geyser, "serverlist", "Manage Education Edition server list registrations",
-                "edugeyser.command.serverlist", EducationServices::handleServerListCommand),
-            new EducationCommand(geyser, "joincode", "Manage Education Edition join codes",
-                "edugeyser.command.joincode", EducationServices::handleJoinCodeCommand)
-        );
+        return List.of(new ServerListCommand(geyser), new JoinCodeCommand(geyser));
     }
 
     @Override
@@ -73,32 +65,26 @@ public final class EducationCommand extends GeyserCommand {
     }
 
     @Override
-    public void register(CommandManager<GeyserCommandSource> manager) {
-        manager.command(baseBuilder(manager)
-            .optional("args", greedyStringParser())
-            .handler(this::execute));
-    }
-
-    @Override
     protected org.incendo.cloud.Command.Builder.Applicable<GeyserCommandSource> meta() {
         // The descriptions are plain English, not locale keys
         return builder -> builder.commandDescription(CommandDescription.commandDescription(description()));
     }
 
-    @Override
-    public void execute(CommandContext<GeyserCommandSource> context) {
-        // No arguments split into an empty array, which the handlers treat as a status request
-        String[] args = context.getOrDefault("args", " ").split(" ");
+    /**
+     * Runs the action on the feature's manager, or tells the sender the feature has not started:
+     * the commands exist from the beginning, the managers only once Geyser has started.
+     *
+     * @param manager finds the manager, which is null until the feature has started
+     * @param feature names the feature in the reply, for example "Join codes"
+     */
+    <M> void run(CommandContext<GeyserCommandSource> context, Function<EducationServices, @Nullable M> manager,
+                 String feature, BiConsumer<M, GeyserCommandSource> action) {
         EducationServices services = geyser.getEducationServices();
-        if (services == null) {
-            context.sender().sendMessage("EduGeyser has not finished starting yet.");
+        M found = services == null ? null : manager.apply(services);
+        if (found == null) {
+            context.sender().sendMessage(feature + " have not started yet.");
             return;
         }
-        handler.handle(services, context.sender(), args);
-    }
-
-    @FunctionalInterface
-    private interface Handler {
-        void handle(EducationServices services, CommandSource source, String[] args);
+        action.accept(found, context.sender());
     }
 }

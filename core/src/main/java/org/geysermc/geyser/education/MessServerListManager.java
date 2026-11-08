@@ -39,7 +39,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -796,31 +795,9 @@ class MessServerListManager {
         accountTasks.computeIfAbsent(account, k -> new CopyOnWriteArrayList<>()).add(task);
     }
 
-    // ---- Command Handler ----
+    // ---- Commands ----
 
-    public void handleCommand(CommandSource source, String[] args) {
-        if (args.length == 0) {
-            showStatus(source);
-            return;
-        }
-        switch (args[0].toLowerCase()) {
-            case "add" -> addAccount(source);
-            case "remove" -> {
-                if (args.length < 2) {
-                    source.sendMessage(LOG_PREFIX + "Usage: /edu serverlist remove <number>");
-                    return;
-                }
-                try {
-                    removeAccount(source, Integer.parseInt(args[1]));
-                } catch (NumberFormatException e) {
-                    source.sendMessage(LOG_PREFIX + "Invalid number: " + args[1]);
-                }
-            }
-            default -> showStatus(source);
-        }
-    }
-
-    private void showStatus(CommandSource source) {
+    void showStatus(CommandSource source) {
         source.sendMessage(LOG_PREFIX + "=== Server List Accounts ===");
         if (accounts.isEmpty()) {
             source.sendMessage("  No accounts registered. Use '/edu serverlist add' to add one.");

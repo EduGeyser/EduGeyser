@@ -27,7 +27,6 @@ package org.geysermc.geyser.education;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.geysermc.geyser.GeyserImpl;
-import org.geysermc.geyser.api.command.CommandSource;
 
 import java.nio.file.Path;
 import java.util.concurrent.Executors;
@@ -112,21 +111,13 @@ public final class EducationServices {
         return tenantWhitelist.isAllowed(tenantId);
     }
 
-    void handleJoinCodeCommand(CommandSource source, String[] args) {
-        JoinCodeManager joinCodes = this.joinCodeManager;
-        if (joinCodes == null) {
-            source.sendMessage("Join codes have not started yet.");
-            return;
-        }
-        joinCodes.handleCommand(source, args);
+    /** The join codes, or null until {@link #start()} created them. */
+    @Nullable JoinCodeManager joinCodes() {
+        return joinCodeManager;
     }
 
-    void handleServerListCommand(CommandSource source, String[] args) {
-        MessServerListManager serverList = this.serverListManager;
-        if (serverList == null) {
-            source.sendMessage("The server list has not started yet.");
-            return;
-        }
-        serverList.handleCommand(source, args);
+    /** The server list, or null until {@link #start()} created it. */
+    @Nullable MessServerListManager serverList() {
+        return serverListManager;
     }
 }
