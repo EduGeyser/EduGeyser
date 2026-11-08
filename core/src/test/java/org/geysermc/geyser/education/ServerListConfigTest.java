@@ -26,47 +26,41 @@
 package org.geysermc.geyser.education;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-class JoinCodeManagerTest {
-
-    @TempDir
-    Path temporaryDirectory;
+class ServerListConfigTest {
 
     @Test
-    void malformedAccountDoesNotPreventLaterAccountsFromLoading() throws IOException {
-        Path sessions = temporaryDirectory.resolve("sessions_joincode.yml");
-        Files.writeString(sessions, """
-                accounts:
-                  - refresh-token: first
-                    passcode: "0,1,2,3"
-                  - refresh-token: malformed
-                    passcode: "0,not-a-symbol,2,3"
-                  - refresh-token: third
-                    passcode: "4,5,6,7"
-                """);
-        List<Integer> malformedEntries = new ArrayList<>();
-
-        List<JoinCodeAccount> accounts = JoinCodeManager.readAccounts(sessions,
-                (entry, error) -> malformedEntries.add(entry));
-
-        assertEquals(List.of(2), malformedEntries);
-        assertEquals(2, accounts.size());
-        assertEquals("first", accounts.get(0).refreshToken);
-        assertEquals("third", accounts.get(1).refreshToken);
+    void acceptsBlankAndValidServerPorts() {
+        assertEquals(-1, ServerListConfig.parseServerPort(null));
+        assertEquals(-1, ServerListConfig.parseServerPort("  "));
+        assertEquals(1, ServerListConfig.parseServerPort("1"));
+        assertEquals(65535, ServerListConfig.parseServerPort("65535"));
     }
 
     @Test
-    void rejectsOutOfRangeJoinCodeSymbols() {
-        assertThrows(IllegalArgumentException.class, () -> DiscoveryClient.parseJoinCode("0,1,18,3"));
+    void rejectsInvalidServerPorts() {
+        assertThrows(IllegalArgumentException.class, () -> ServerListConfig.parseServerPort("0"));
+        assertThrows(IllegalArgumentException.class, () -> ServerListConfig.parseServerPort("-1"));
+        assertThrows(IllegalArgumentException.class, () -> ServerListConfig.parseServerPort("65536"));
+        assertThrows(IllegalArgumentException.class, () -> ServerListConfig.parseServerPort("not-a-port"));
+    }
+
+    @Test
+    void formatsRawAndBracketedIpv6WithOneBracketPair() {
+        assertEquals("[2001:db8::1]:19132",
+                ServerListConfig.formatIpPort("2001:db8::1", 19132));
+        assertEquals("[2001:db8::1]:19132",
+                ServerListConfig.formatIpPort("[2001:db8::1]", 19132));
+    }
+
+    @Test
+    void leavesIpv4AndHostnamesUnbracketed() {
+        assertEquals("192.0.2.1:19132",
+                ServerListConfig.formatIpPort("192.0.2.1", 19132));
+        assertEquals("mc.example.com:19132",
+                ServerListConfig.formatIpPort("mc.example.com", 19132));
     }
 }

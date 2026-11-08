@@ -25,8 +25,6 @@
 
 package org.geysermc.geyser.education;
 
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.geysermc.geyser.GeyserImpl;
 import org.geysermc.geyser.GeyserLogger;
@@ -35,29 +33,22 @@ import org.geysermc.geyser.ping.GeyserPingInfo;
 import org.geysermc.geyser.ping.IGeyserPingPassthrough;
 
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.URLEncoder;
-import java.net.http.HttpRequest;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BiConsumer;
 
 /**
  * Manages multiple MESS server list registrations.
@@ -66,11 +57,7 @@ import java.util.function.BiConsumer;
  */
 class MessServerListManager {
 
-    private static final String MESS_BASE = "https://dedicatedserver.minecrafteduservices.com";
-    private static final String CONFIG_FILE = "serverlist_config.yml";
-    private static final String SESSION_FILE = "sessions_serverlist.yml";
     private static final String LOG_PREFIX = "[EduServerList] ";
-    private static final String DEFAULT_SERVER_NAME = "Server Name";
     private static final long TOKEN_EXPIRY_BUFFER_SECONDS = 60;
     private static final long RESTORE_RETRY_INTERVAL_SECONDS = 100;
     // Dehosting at shutdown is a courtesy: MESS drops a server from the list on
@@ -79,22 +66,11 @@ class MessServerListManager {
     private static final long SHUTDOWN_QUIESCENCE_BUDGET_MILLIS = 1000;
     private static final long SHUTDOWN_DEHOST_BUDGET_MILLIS = 2000;
     private static final Duration SHUTDOWN_HTTP_TIMEOUT = Duration.ofMillis(1500);
-    private static final Duration PUBLIC_IP_TIMEOUT = Duration.ofSeconds(5);
-    private static final int MESS_HEALTH_OPTIMAL = 2;
     // The server list tile only changes visually with the player count, so updates are
     // sent on change. MESS quietly decays the DISPLAYED health of servers whose last
     // update is stale (Mid after a few minutes, Poor near five, offline at 1 hour), so
     // the keepalive must stay under the first decay step; 2 minutes holds full health.
     private static final long UPDATE_KEEPALIVE_MILLIS = TimeUnit.MINUTES.toMillis(2);
-    private static final String[] PUBLIC_IP_SERVICES = {
-            "https://checkip.amazonaws.com",
-            "https://api.ipify.org",
-            "https://icanhazip.com",
-            "https://ifconfig.me/ip",
-            "https://ipv4.icanhazip.com",
-            "https://ipinfo.io/ip"
-    };
-
     private final GeyserImpl geyser;
     private final GeyserLogger logger;
     private final Path dataFolder;
@@ -108,6 +84,9 @@ class MessServerListManager {
     private final Set<CompletableFuture<?>> authenticationFlows = ConcurrentHashMap.newKeySet();
     private final ShutdownBarrier shutdownBarrier = new ShutdownBarrier();
     private volatile boolean serverListEndpointAvailable = true;
+    private volatile ServerListConfig config = ServerListConfig.DEFAULTS;
+    /** The address registered with MESS, as host:port, once resolved. */
+    private volatile String serverListEndpoint = "";
 
     /**
      * @param scheduler shared with the join codes; {@link EducationServices} owns and stops it
@@ -219,7 +198,7 @@ class MessServerListManager {
             account.active = true;
             saveAllAccounts();
 
-            logger.info(LOG_PREFIX + "Account #" + (index + 1) + " hosted at " + globalServerIp +
+            logger.info(LOG_PREFIX + "Account #" + (index + 1) + " hosted at " + serverListEndpoint +
                     " (" + account.displayLabel() + ")");
 
             if (shutdownBarrier.isShutdownRequested()) return false;
@@ -502,9 +481,7 @@ class MessServerListManager {
             if (account.serverId != null && !account.serverId.isEmpty()) {
                 try {
                     ensureValidAccessToken(account);
-                    JsonObject body = new JsonObject();
-                    body.addProperty("ServerId", account.serverId);
-                    postJsonWithAuth(MESS_BASE + "/tooling/delete_server_registration", account.accessToken, body.toString());
+                    MessClient.deleteRegistration(account.accessToken, account.serverId);
                     logger.info(LOG_PREFIX + "Deleted server registration " + account.serverId);
                 } catch (Exception e) {
                     logger.warning(LOG_PREFIX + "Could not delete server registration "
@@ -635,47 +612,23 @@ class MessServerListManager {
     // ---- MESS Server Registration ----
 
     private void registerNewServer(ServerListAccount account) throws IOException {
-        String jwtResponse = postEmptyWithAuth(MESS_BASE + "/server/register", account.eduAccessToken);
-        parseServerTokenJwt(account, jwtResponse);
+        applyServerToken(account, MessClient.register(account.eduAccessToken));
     }
 
     private void fetchServerToken(ServerListAccount account) throws IOException {
         if (account.serverId == null || account.serverId.isEmpty()) {
             throw new IOException("Cannot fetch server token: no serverId available.");
         }
-        String url = MESS_BASE + "/server/fetch_token?serverId=" + URLEncoder.encode(account.serverId, StandardCharsets.UTF_8);
-        String jwtResponse = getWithAuth(url, account.eduAccessToken);
-        parseServerTokenJwt(account, jwtResponse);
+        applyServerToken(account, MessClient.fetchToken(account.eduAccessToken, account.serverId));
     }
 
-    private void parseServerTokenJwt(ServerListAccount account, String jwtResponse) throws IOException {
-        account.serverTokenJwt = jwtResponse.trim();
-        String[] parts = account.serverTokenJwt.split("\\.");
-        if (parts.length < 2) {
-            throw new IOException("Invalid JWT response (got " + parts.length + " parts, expected 3)");
+    private void applyServerToken(ServerListAccount account, MessClient.ServerToken token) {
+        account.serverTokenJwt = token.jwt();
+        account.serverTokenExpires = token.expires();
+        account.serverToken = token.token();
+        if ((account.serverId == null || account.serverId.isEmpty()) && token.serverId() != null) {
+            account.serverId = token.serverId();
         }
-        String payloadJson = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
-        JsonObject payload = JsonParser.parseString(payloadJson).getAsJsonObject();
-
-        if (!payload.has("exp") || !payload.has("payload")) {
-            throw new IOException("JWT payload missing required fields. Keys: " + payload.keySet());
-        }
-        account.serverTokenExpires = payload.get("exp").getAsLong();
-        JsonObject inner = payload.getAsJsonObject("payload");
-
-        if (inner.has("serverToken")) {
-            account.serverToken = inner.get("serverToken").getAsString();
-        } else if (inner.has("ServerToken")) {
-            account.serverToken = inner.get("ServerToken").getAsString();
-        } else {
-            throw new IOException("JWT payload missing serverToken field. Keys: " + inner.keySet());
-        }
-
-        if (account.serverId == null || account.serverId.isEmpty()) {
-            if (inner.has("serverId")) account.serverId = inner.get("serverId").getAsString();
-            else if (inner.has("ServerId")) account.serverId = inner.get("ServerId").getAsString();
-        }
-
         account.extractTenantId();
     }
 
@@ -683,11 +636,7 @@ class MessServerListManager {
 
     private void tryEditTenantSettings(ServerListAccount account) {
         try {
-            JsonObject body = new JsonObject();
-            body.addProperty("DedicatedServerEnabled", true);
-            body.addProperty("TeachersAllowed", true);
-            body.addProperty("CrossTenantAllowed", true);
-            postJsonWithAuth(MESS_BASE + "/tooling/edit_tenant_settings", account.accessToken, body.toString());
+            MessClient.editTenantSettings(account.accessToken);
             logger.debug(LOG_PREFIX + "Tenant settings configured: dedicated servers enabled, teacher access, cross-tenant.");
         } catch (IOException e) {
             logger.warning(LOG_PREFIX + "Could not update tenant settings (may require Global Admin): " + e.getMessage());
@@ -698,17 +647,7 @@ class MessServerListManager {
     private void tryEditServerInfo(ServerListAccount account) {
         if (account.serverId == null || account.serverId.isEmpty()) return;
         try {
-            JsonObject body = new JsonObject();
-            body.addProperty("ServerId", account.serverId);
-            if (globalServerName != null && !globalServerName.isEmpty()) {
-                body.addProperty("ServerName", globalServerName);
-            }
-            body.addProperty("Enabled", true);
-            body.addProperty("IsBroadcasted", true);
-            body.addProperty("SharingEnabled", true);
-            body.addProperty("CrossTenantAllowed", true);
-            postJsonWithAuth(MESS_BASE + "/tooling/edit_server_info", account.accessToken, body.toString(),
-                    Map.of("api-version", "2.0"));
+            MessClient.editServerInfo(account.accessToken, account.serverId, config.serverName());
             logger.debug(LOG_PREFIX + "Server info configured for " + account.serverId);
         } catch (IOException e) {
             logger.warning(LOG_PREFIX + "Could not update server info: " + e.getMessage());
@@ -718,18 +657,11 @@ class MessServerListManager {
     // ---- Host / Dehost / Update ----
 
     private void hostServer(ServerListAccount account) throws IOException {
-        if (globalServerIp == null || globalServerIp.isEmpty()) {
-            throw new IOException("No server list endpoint configured or detected. Set server-ip in serverlist_config.yml.");
+        if (serverListEndpoint.isEmpty()) {
+            throw new IOException("No server list endpoint configured or detected. Set server-ip in "
+                    + ServerListConfig.FILE_NAME + ".");
         }
-
-        JsonObject transportInfo = new JsonObject();
-        transportInfo.addProperty("ip", globalServerIp);
-        JsonObject connectionInfo = new JsonObject();
-        connectionInfo.addProperty("transportType", 0);
-        connectionInfo.add("transportInfo", transportInfo);
-        JsonObject body = new JsonObject();
-        body.add("connectionInfo", connectionInfo);
-        postJsonWithAuth(MESS_BASE + "/server/host", account.serverToken, body.toString());
+        MessClient.host(account.serverToken, serverListEndpoint);
         // Hosting resets MESS's view of the server, so force a fresh update on the next tick.
         account.lastSentPlayerCount = -1;
     }
@@ -739,7 +671,7 @@ class MessServerListManager {
     }
 
     private void dehostServer(ServerListAccount account, Duration timeout) throws IOException {
-        postEmptyWithAuth(MESS_BASE + "/server/dehost", account.serverToken, timeout);
+        MessClient.dehost(account.serverToken, timeout);
         account.active = false;
     }
 
@@ -793,16 +725,14 @@ class MessServerListManager {
         }
         try (lease) {
             try {
-                int playerCount = reportedPlayerCount(getPlayerCount(), globalMaxPlayers);
+                int maxPlayers = config.maxPlayers();
+                int playerCount = reportedPlayerCount(getPlayerCount(), maxPlayers);
                 long now = System.currentTimeMillis();
                 if (playerCount == account.lastSentPlayerCount
                         && now - account.lastSuccessfulUpdateMillis < UPDATE_KEEPALIVE_MILLIS) {
                     return;
                 }
-                String json = "{\"playerCount\":" + playerCount
-                        + ",\"maxPlayers\":" + globalMaxPlayers
-                        + ",\"health\":" + MESS_HEALTH_OPTIMAL + "}";
-                postJsonWithAuth(MESS_BASE + "/server/update", account.serverToken, json);
+                MessClient.update(account.serverToken, playerCount, maxPlayers);
                 account.lastSentPlayerCount = playerCount;
                 account.lastSuccessfulUpdateMillis = now;
             } catch (Exception e) {
@@ -913,75 +843,14 @@ class MessServerListManager {
 
     // ---- Config & Session Persistence ----
 
-    private Path getConfigPath() {
-        return dataFolder.resolve(CONFIG_FILE);
-    }
-
-    private Path getSessionPath() {
-        return dataFolder.resolve(SESSION_FILE);
-    }
-
-    // Global config shared by all accounts
-    private String globalServerName = DEFAULT_SERVER_NAME;
-    private String globalServerIp = "";
-    private int globalServerPort = -1;
-    private int globalMaxPlayers = 40;
-    private boolean globalServerIpConfigured;
-    private boolean globalServerPortConfigured;
-
-    private void loadGlobalConfig() {
-        Path configPath = getConfigPath();
-        if (!Files.exists(configPath)) {
-            try {
-                Files.createDirectories(configPath.getParent());
-                Files.writeString(configPath,
-                        "# EduGeyser Server List Configuration\n\n" +
-                        "# Display name shown in the Education Edition server list.\n" +
-                        "server-name: \"" + DEFAULT_SERVER_NAME + "\"\n\n" +
-                        "# Public IP or hostname (e.g. \"mc.example.com\").\n" +
-                        "# Leave empty to auto-detect.\n" +
-                        "server-ip: \"\"\n\n" +
-                        "# TCP port of HTTP signaling, which players joining from the server list connect to.\n" +
-                        "# Leave empty to use Geyser's HTTP signaling port. Only set this if players reach\n" +
-                        "# that port through a different external port.\n" +
-                        "server-port: \"\"\n\n" +
-                        "# Maximum players shown in the server list. The shown player count is\n" +
-                        "# capped just below this so the server always stays joinable; enforce\n" +
-                        "# real player limits in the backend server software.\n" +
-                        "max-players: 40\n");
-            } catch (IOException e) {
-                logger.error(LOG_PREFIX + "Failed to create config: " + e.getMessage());
-            }
-            return;
-        }
+    private void loadConfig() {
         try {
-            var loader = org.spongepowered.configurate.yaml.YamlConfigurationLoader.builder()
-                    .path(configPath).build();
-            var node = loader.load();
-            String configuredServerName = node.node("server-name").getString(DEFAULT_SERVER_NAME);
-            globalServerName = configuredServerName == null || configuredServerName.isBlank()
-                    ? DEFAULT_SERVER_NAME : configuredServerName;
-            String configuredIp = node.node("server-ip").getString("");
-            globalServerIp = configuredIp == null ? "" : configuredIp.trim();
-            globalServerIpConfigured = !globalServerIp.isEmpty();
-            String configuredPort = node.node("server-port").getString("");
-            String portStr = configuredPort == null ? "" : configuredPort.trim();
-            try {
-                globalServerPort = parseServerPort(portStr);
-            } catch (IllegalArgumentException e) {
-                serverListEndpointAvailable = false;
-                logger.error(LOG_PREFIX + "Invalid server-port in " + CONFIG_FILE + ": " +
-                        e.getMessage() + " Server list registration is disabled until this value is fixed and the server restarted.");
-                return;
-            }
-            globalServerPortConfigured = !portStr.isEmpty();
-            int configuredMaxPlayers = node.node("max-players").getInt(40);
-            if (configuredMaxPlayers < 1) {
-                logger.warning(LOG_PREFIX + "max-players must be at least 1; using 1 instead of "
-                        + configuredMaxPlayers + ".");
-                configuredMaxPlayers = 1;
-            }
-            globalMaxPlayers = configuredMaxPlayers;
+            config = ServerListConfig.load(dataFolder.resolve(ServerListConfig.FILE_NAME),
+                    warning -> logger.warning(LOG_PREFIX + warning));
+        } catch (IllegalArgumentException e) {
+            serverListEndpointAvailable = false;
+            logger.error(LOG_PREFIX + "Invalid server-port in " + ServerListConfig.FILE_NAME + ": " +
+                    e.getMessage() + " Server list registration is disabled until this value is fixed and the server restarted.");
         } catch (Exception e) {
             logger.error(LOG_PREFIX + "Failed to load config: " + e.getMessage());
         }
@@ -994,15 +863,14 @@ class MessServerListManager {
             logger.error(LOG_PREFIX + "Failed to create data folder: " + e.getMessage());
         }
 
-        loadGlobalConfig();
+        loadConfig();
 
-        // Load account sessions
-        Path sessionPath = getSessionPath();
+        Path sessionPath = dataFolder.resolve(ServerListSessions.FILE_NAME);
         if (!Files.exists(sessionPath)) return;
 
         synchronized (configFileLock) {
             try {
-                accounts.addAll(readAccounts(sessionPath, (entry, error) ->
+                accounts.addAll(ServerListSessions.read(sessionPath, (entry, error) ->
                         logger.error(LOG_PREFIX + "Skipping malformed session account #" + entry
                                 + ": " + error.getMessage())));
             } catch (Exception e) {
@@ -1011,92 +879,36 @@ class MessServerListManager {
         }
     }
 
-    static List<ServerListAccount> readAccounts(Path sessionPath,
-                                                 BiConsumer<Integer, Exception> malformedEntryHandler) throws IOException {
-        var loader = org.spongepowered.configurate.yaml.YamlConfigurationLoader.builder()
-                .path(sessionPath).build();
-        var accountsNode = loader.load().node("accounts");
-        List<ServerListAccount> loadedAccounts = new ArrayList<>();
-        if (!accountsNode.isList()) {
-            return loadedAccounts;
-        }
-
-        int entry = 0;
-        for (var node : accountsNode.childrenList()) {
-            entry++;
-            try {
-                if (!node.isMap()) {
-                    throw new IllegalArgumentException("account entry must be a mapping");
-                }
-                ServerListAccount account = new ServerListAccount();
-                account.serverId = node.node("server-id").getString();
-                account.refreshToken = node.node("refresh-token").getString();
-                account.accessToken = node.node("access-token").getString();
-                account.accessTokenExpires = node.node("access-token-expires").getLong(0);
-                account.eduRefreshToken = node.node("edu-refresh-token").getString();
-                account.eduAccessToken = node.node("edu-access-token").getString();
-                account.eduAccessTokenExpires = node.node("edu-access-token-expires").getLong(0);
-                account.serverToken = node.node("server-token").getString();
-                account.serverTokenJwt = node.node("server-token-jwt").getString();
-                account.serverTokenExpires = node.node("server-token-expires").getLong(0);
-                account.extractTenantId();
-                account.extractTokenClaims();
-                loadedAccounts.add(account);
-            } catch (Exception e) {
-                malformedEntryHandler.accept(entry, e);
-            }
-        }
-        return loadedAccounts;
-    }
-
     private boolean resolveServerListEndpoint() {
-        String host = globalServerIp == null ? "" : globalServerIp.trim();
+        String host = config.serverIp();
         if (host.isEmpty()) {
-            host = detectPublicIp();
+            host = PublicIpDetector.detect();
             if (host == null) {
                 serverListEndpointAvailable = false;
-                globalServerIp = "";
+                serverListEndpoint = "";
                 return false;
             }
-            globalServerIp = host;
         }
 
         // Server list joins start with HTTP signaling, which can have a TCP port of its own
-        int port = globalServerPort > 0 ? globalServerPort : geyser.config().bedrock().signalingPort();
-        globalServerIp = formatIpPort(host, port);
+        int port = config.serverPortConfigured() ? config.serverPort() : geyser.config().bedrock().signalingPort();
+        serverListEndpoint = ServerListConfig.formatIpPort(host, port);
         serverListEndpointAvailable = true;
 
-        if (globalServerIpConfigured && globalServerPortConfigured) {
-            logger.info(LOG_PREFIX + "Using configured server list endpoint: " + globalServerIp);
+        if (config.serverIpConfigured() && config.serverPortConfigured()) {
+            logger.info(LOG_PREFIX + "Using configured server list endpoint: " + serverListEndpoint);
         } else {
-            logger.warning(LOG_PREFIX + "Using inferred server list endpoint: " + globalServerIp +
+            logger.warning(LOG_PREFIX + "Using inferred server list endpoint: " + serverListEndpoint +
                     ". This probably works, but may cause connection issues if the public address or external port differs. " +
-                    "Set server-ip and server-port in serverlist_config.yml for reliable server list registration.");
+                    "Set server-ip and server-port in " + ServerListConfig.FILE_NAME + " for reliable server list registration.");
         }
         return true;
     }
 
     private void saveAllAccounts() {
         synchronized (configFileLock) {
-            Path path = getSessionPath();
             try {
-                StringBuilder sb = new StringBuilder();
-                sb.append("# EduGeyser Server List Sessions\n");
-                sb.append("# Managed automatically. Do not edit.\n\n");
-                sb.append("accounts:\n");
-                for (ServerListAccount a : accounts) {
-                    sb.append("  - server-id: ").append(yamlStr(a.serverId)).append("\n");
-                    sb.append("    refresh-token: ").append(yamlStr(a.refreshToken)).append("\n");
-                    sb.append("    access-token: ").append(yamlStr(a.accessToken)).append("\n");
-                    sb.append("    access-token-expires: ").append(a.accessTokenExpires).append("\n");
-                    sb.append("    edu-refresh-token: ").append(yamlStr(a.eduRefreshToken)).append("\n");
-                    sb.append("    edu-access-token: ").append(yamlStr(a.eduAccessToken)).append("\n");
-                    sb.append("    edu-access-token-expires: ").append(a.eduAccessTokenExpires).append("\n");
-                    sb.append("    server-token: ").append(yamlStr(a.serverToken)).append("\n");
-                    sb.append("    server-token-jwt: ").append(yamlStr(a.serverTokenJwt)).append("\n");
-                    sb.append("    server-token-expires: ").append(a.serverTokenExpires).append("\n");
-                }
-                AtomicFileWriter.writeString(path, sb.toString());
+                ServerListSessions.write(dataFolder.resolve(ServerListSessions.FILE_NAME), accounts);
             } catch (Exception e) {
                 logger.error(LOG_PREFIX + "Failed to save sessions: " + e.getMessage());
             }
@@ -1115,114 +927,5 @@ class MessServerListManager {
         // when the account is removed or the server shuts down.
         account.active = false;
         saveAllAccounts();
-    }
-
-    static String formatIpPort(String ip, int port) {
-        String host = ip;
-        if (host.startsWith("[") && host.endsWith("]")) {
-            host = host.substring(1, host.length() - 1);
-        }
-        if (host.contains(":")) {
-            // IPv6 requires exactly one bracket pair when followed by a port.
-            return "[" + host + "]:" + port;
-        }
-        return host + ":" + port;
-    }
-
-    static int parseServerPort(@Nullable String configuredPort) {
-        String value = configuredPort == null ? "" : configuredPort.trim();
-        if (value.isEmpty()) {
-            return -1;
-        }
-
-        final int port;
-        try {
-            port = Integer.parseInt(value);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("expected a whole number from 1 through 65535, but got \"" + value + "\"", e);
-        }
-        if (port < 1 || port > 65535) {
-            throw new IllegalArgumentException("expected a value from 1 through 65535, but got " + port);
-        }
-        return port;
-    }
-
-    private static String esc(String v) {
-        if (v == null) return "";
-        return v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
-    }
-
-    private static String yamlStr(@Nullable String v) {
-        return v == null ? "null" : "\"" + esc(v) + "\"";
-    }
-
-    // ---- IP Detection ----
-
-    private @Nullable String detectPublicIp() {
-        for (String service : PUBLIC_IP_SERVICES) {
-            try {
-                EducationHttp.Response response = EducationHttp.send(EducationHttp.request(service).GET().build(),
-                        PUBLIC_IP_TIMEOUT);
-                if (response.status() == 200) {
-                    String ip = response.body().trim();
-                    if (isValidDetectedIp(ip)) return ip;
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        return null;
-    }
-
-    private static boolean isValidDetectedIp(String ip) {
-        if (ip == null || ip.isEmpty() || ip.length() > 45 || ip.chars().anyMatch(Character::isWhitespace)) {
-            return false;
-        }
-        try {
-            InetAddress address = InetAddress.getByName(ip);
-            return !address.isAnyLocalAddress()
-                    && !address.isLoopbackAddress()
-                    && !address.isLinkLocalAddress()
-                    && !address.isSiteLocalAddress()
-                    && !address.isMulticastAddress();
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    // ---- HTTP Helpers ----
-
-    private String getWithAuth(String url, String bearerToken) throws IOException {
-        return sendWithAuth(EducationHttp.request(url).GET(), bearerToken, EducationHttp.DEFAULT_TIMEOUT);
-    }
-
-    private void postJsonWithAuth(String url, String bearerToken, String jsonBody) throws IOException {
-        postJsonWithAuth(url, bearerToken, jsonBody, Map.of());
-    }
-
-    private void postJsonWithAuth(String url, String bearerToken, String jsonBody, Map<String, String> extraHeaders) throws IOException {
-        HttpRequest.Builder builder = EducationHttp.request(url)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
-        extraHeaders.forEach(builder::header);
-        sendWithAuth(builder, bearerToken, EducationHttp.DEFAULT_TIMEOUT);
-    }
-
-    private String postEmptyWithAuth(String url, String bearerToken) throws IOException {
-        return postEmptyWithAuth(url, bearerToken, EducationHttp.DEFAULT_TIMEOUT);
-    }
-
-    private String postEmptyWithAuth(String url, String bearerToken, Duration timeout) throws IOException {
-        return sendWithAuth(EducationHttp.request(url).POST(HttpRequest.BodyPublishers.noBody()), bearerToken, timeout);
-    }
-
-    private static String sendWithAuth(HttpRequest.Builder builder, String bearerToken, Duration timeout) throws IOException {
-        EducationHttp.Response response = EducationHttp.send(builder
-                .header("Authorization", "Bearer " + bearerToken)
-                .header("x-request-id", UUID.randomUUID().toString())
-                .build(), timeout);
-        if (response.failed()) {
-            throw new IOException("HTTP " + response.status() + ": " + response.body());
-        }
-        return response.body();
     }
 }

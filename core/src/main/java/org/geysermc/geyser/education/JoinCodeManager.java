@@ -35,7 +35,6 @@ import org.geysermc.geyser.network.nethernet.NethernetManagerImpl;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -44,7 +43,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BiConsumer;
 
 /**
  * Manages Education Edition join codes (multi-account).
@@ -56,8 +54,6 @@ import java.util.function.BiConsumer;
  */
 class JoinCodeManager {
 
-    private static final String SESSION_FILE = "sessions_joincode.yml";
-    private static final String CONFIG_FILE = "joincode_config.yml";
     private static final String LOG_PREFIX = "[JoinCode] ";
     private static final long HEARTBEAT_INTERVAL_SECONDS = 100;
     private static final long RESTORE_RETRY_INTERVAL_SECONDS = HEARTBEAT_INTERVAL_SECONDS;
@@ -78,8 +74,7 @@ class JoinCodeManager {
     private volatile boolean shutdownRequested;
 
     // Global config shared by all accounts
-    private String worldName = "World Name";
-    private String hostName = "Server Name";
+    private volatile JoinCodeConfig config = JoinCodeConfig.DEFAULTS;
 
     /**
      * @param scheduler shared with the server list; {@link EducationServices} owns and stops it
@@ -310,7 +305,7 @@ class JoinCodeManager {
                     " (the old code and share link no longer work)");
         }
 
-        String code = account.discoveryClient.host(parts.envelope(), worldName, hostName);
+        String code = account.discoveryClient.host(parts.envelope(), config.worldName(), config.hostName());
         if (code == null) {
             throw new IOException("Failed to register with Discovery API");
         }
@@ -625,7 +620,7 @@ class JoinCodeManager {
             }
             NetworkIdParts parts = requireNetworkIdParts();
             DiscoveryClient client = new DiscoveryClient(logger, account.accessToken);
-            String code = client.host(parts.envelope(), worldName, hostName);
+            String code = client.host(parts.envelope(), config.worldName(), config.hostName());
             if (code == null) {
                 throw new IOException("Failed to register with Discovery API");
             }
@@ -774,30 +769,8 @@ class JoinCodeManager {
     // ---- Config & Session Persistence ----
 
     private boolean loadConfig() {
-        Path configPath = dataFolder.resolve(CONFIG_FILE);
-        if (!Files.exists(configPath)) {
-            try {
-                Files.writeString(configPath,
-                        "# EduGeyser Join Code Configuration\n\n" +
-                        "# World name shown to joining clients.\n" +
-                        "world-name: \"World Name\"\n\n" +
-                        "# Host name shown to joining clients.\n" +
-                        "host-name: \"Server Name\"\n");
-            } catch (IOException e) {
-                logger.error(LOG_PREFIX + "Failed to create config: " + e.getMessage());
-                return false;
-            }
-            return true;
-        }
         try {
-            var loader = org.spongepowered.configurate.yaml.YamlConfigurationLoader.builder()
-                    .path(configPath).build();
-            var node = loader.load();
-            worldName = node.node("world-name").getString("World Name");
-            hostName = node.node("host-name").getString("Server Name");
-            // Older configs may still contain max-players. Configurate ignores
-            // unknown keys, so it remains harmless while Discovery always gets
-            // the internal non-enforcing value defined by DiscoveryClient.
+            config = JoinCodeConfig.load(dataFolder.resolve(JoinCodeConfig.FILE_NAME));
             return true;
         } catch (Exception e) {
             logger.error(LOG_PREFIX + "Failed to load config: " + e.getMessage());
@@ -806,11 +779,11 @@ class JoinCodeManager {
     }
 
     private void loadAllAccounts() {
-        Path sessionPath = dataFolder.resolve(SESSION_FILE);
+        Path sessionPath = dataFolder.resolve(JoinCodeSessions.FILE_NAME);
         if (!Files.exists(sessionPath)) return;
         synchronized (fileLock) {
             try {
-                accounts.addAll(readAccounts(sessionPath, (entry, error) ->
+                accounts.addAll(JoinCodeSessions.read(sessionPath, (entry, error) ->
                         logger.error(LOG_PREFIX + "Skipping malformed session account #" + entry +
                                 ": " + error.getMessage())));
             } catch (Exception e) {
@@ -819,62 +792,10 @@ class JoinCodeManager {
         }
     }
 
-    static List<JoinCodeAccount> readAccounts(Path sessionPath,
-                                               BiConsumer<Integer, Exception> malformedEntryHandler) throws IOException {
-        var loader = org.spongepowered.configurate.yaml.YamlConfigurationLoader.builder()
-                .path(sessionPath).build();
-        var accountsNode = loader.load().node("accounts");
-        List<JoinCodeAccount> loadedAccounts = new ArrayList<>();
-        if (!accountsNode.isList()) {
-            return loadedAccounts;
-        }
-
-        int entry = 0;
-        for (var node : accountsNode.childrenList()) {
-            entry++;
-            try {
-                if (!node.isMap()) {
-                    throw new IllegalArgumentException("account entry must be a mapping");
-                }
-                JoinCodeAccount account = new JoinCodeAccount();
-                account.refreshToken = node.node("refresh-token").getString();
-                account.accessToken = node.node("access-token").getString();
-                account.accessTokenExpires = node.node("access-token-expires").getLong(0);
-                account.passcode = node.node("passcode").getString();
-                account.serverToken = node.node("server-token").getString();
-                account.connectionId = node.node("connection-id").getString();
-                account.pmid = node.node("pmid").getString();
-                account.extractTenantId();
-                account.extractTokenClaims();
-                if (account.passcode != null) {
-                    account.humanReadableCode = DiscoveryClient.parseJoinCode(account.passcode);
-                }
-                loadedAccounts.add(account);
-            } catch (Exception e) {
-                malformedEntryHandler.accept(entry, e);
-            }
-        }
-        return loadedAccounts;
-    }
-
     private void saveAllAccounts() {
         synchronized (fileLock) {
-            Path path = dataFolder.resolve(SESSION_FILE);
             try {
-                StringBuilder sb = new StringBuilder();
-                sb.append("# EduGeyser Join Code Sessions\n");
-                sb.append("# Managed automatically. Do not edit.\n\n");
-                sb.append("accounts:\n");
-                for (JoinCodeAccount a : accounts) {
-                    sb.append("  - refresh-token: ").append(yamlStr(a.refreshToken)).append("\n");
-                    sb.append("    access-token: ").append(yamlStr(a.accessToken)).append("\n");
-                    sb.append("    access-token-expires: ").append(a.accessTokenExpires).append("\n");
-                    sb.append("    passcode: ").append(yamlStr(a.passcode)).append("\n");
-                    sb.append("    server-token: ").append(yamlStr(a.serverToken)).append("\n");
-                    sb.append("    connection-id: ").append(yamlStr(a.connectionId)).append("\n");
-                    sb.append("    pmid: ").append(yamlStr(a.pmid)).append("\n");
-                }
-                AtomicFileWriter.writeString(path, sb.toString());
+                JoinCodeSessions.write(dataFolder.resolve(JoinCodeSessions.FILE_NAME), accounts);
             } catch (Exception e) {
                 logger.error(LOG_PREFIX + "Failed to save sessions: " + e.getMessage());
             }
@@ -893,14 +814,5 @@ class JoinCodeManager {
         account.rehosting = false;
         account.active = false;
         saveAllAccounts();
-    }
-
-    private static String esc(String v) {
-        if (v == null) return "";
-        return v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
-    }
-
-    private static String yamlStr(@Nullable String v) {
-        return v == null ? "null" : "\"" + esc(v) + "\"";
     }
 }
