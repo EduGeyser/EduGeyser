@@ -154,7 +154,10 @@ final class MessClient {
     }
 
     private static HttpRequest.Builder post(String url) {
-        return EducationHttp.request(url).POST(HttpRequest.BodyPublishers.noBody());
+        return EducationHttp.request(url)
+            // HttpURLConnection sent this on empty POSTs by itself, and MESS was proven with it
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.noBody());
     }
 
     private static HttpRequest.Builder json(String url, JsonObject body, Map<String, String> headers) {
