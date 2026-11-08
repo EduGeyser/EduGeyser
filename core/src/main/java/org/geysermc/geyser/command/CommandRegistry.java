@@ -467,6 +467,11 @@ public class CommandRegistry implements EventRegistrar {
             return Collections.singletonList(list); // Safe to do; will be consumed in an addAll call.
         }
         List<List<CommandParamData>> collectiveData = new ArrayList<>();
+        // EduGeyser: a node that runs a command of its own and also has children, such as
+        // "edu joincode" next to "edu joincode add", needs an overload that ends here as well
+        if (command != null) {
+            collectiveData.add(new ArrayList<>());
+        }
         // If a node has multiple children, this will need to be represented
         // by creating a new list/branch for each and cloning this node down each line.
         for (var child : children) {
