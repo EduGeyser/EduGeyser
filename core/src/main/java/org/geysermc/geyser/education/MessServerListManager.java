@@ -29,6 +29,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.geysermc.geyser.GeyserImpl;
 import org.geysermc.geyser.GeyserLogger;
 import org.geysermc.geyser.api.command.CommandSource;
+import org.geysermc.geyser.network.nethernet.NethernetManagerImpl;
 import org.geysermc.geyser.ping.GeyserPingInfo;
 import org.geysermc.geyser.ping.IGeyserPingPassthrough;
 
@@ -82,7 +83,8 @@ class MessServerListManager {
     private final Map<ServerListAccount, ScheduledFuture<?>> deviceCodeRetryTasks = new java.util.concurrent.ConcurrentHashMap<>();
     private final Set<CompletableFuture<?>> authenticationFlows = ConcurrentHashMap.newKeySet();
     private final ShutdownBarrier shutdownBarrier = new ShutdownBarrier();
-    private volatile boolean serverListEndpointAvailable = true;
+    /** Why this server cannot be registered in the server list until a restart, or null when it can. */
+    private volatile @Nullable String unavailableReason;
     private volatile ServerListConfig config = ServerListConfig.DEFAULTS;
     /** The address registered with MESS, as host:port, once resolved. */
     private volatile String serverListEndpoint = "";
@@ -102,7 +104,19 @@ class MessServerListManager {
 
     public void initialize() {
         loadAllAccounts();
-        if (!serverListEndpointAvailable) {
+        if (unavailableReason != null) {
+            return;
+        }
+
+        String signalingDown = httpSignalingDownReason();
+        if (signalingDown != null) {
+            unavailableReason = signalingDown;
+            String message = LOG_PREFIX + "Server list registration is off: " + signalingDown;
+            if (accounts.isEmpty()) {
+                logger.debug(message);
+            } else {
+                logger.warning(message + " The " + accounts.size() + " saved account(s) keep their sign ins.");
+            }
             return;
         }
 
@@ -402,8 +416,9 @@ class MessServerListManager {
             source.sendMessage(LOG_PREFIX + "Server list registration is shutting down.");
             return;
         }
-        if (!serverListEndpointAvailable) {
-            source.sendMessage(LOG_PREFIX + "Server list registration is disabled until server-ip is set in serverlist_config.yml.");
+        String unavailable = unavailableReason;
+        if (unavailable != null) {
+            source.sendMessage(LOG_PREFIX + "Server list registration is off: " + unavailable);
             return;
         }
 
@@ -827,7 +842,7 @@ class MessServerListManager {
             config = ServerListConfig.load(dataFolder.resolve(ServerListConfig.FILE_NAME),
                     warning -> logger.warning(LOG_PREFIX + warning));
         } catch (IllegalArgumentException e) {
-            serverListEndpointAvailable = false;
+            unavailableReason = "server-port in " + ServerListConfig.FILE_NAME + " is invalid. Fix it and restart the server.";
             logger.error(LOG_PREFIX + "Invalid server-port in " + ServerListConfig.FILE_NAME + ": " +
                     e.getMessage() + " Server list registration is disabled until this value is fixed and the server restarted.");
         } catch (Exception e) {
@@ -858,12 +873,31 @@ class MessServerListManager {
         }
     }
 
+    /**
+     * Why no join from the server list could work, or null when HTTP signaling runs. MESS only hands
+     * players an address, and they connect to HTTP signaling there. The address a signaling service
+     * (NXS) gives out is no substitute: tested 2026-11-15, the default service takes no Education players.
+     */
+    private @Nullable String httpSignalingDownReason() {
+        NethernetManagerImpl nethernet = geyser.getNethernetManagerImpl();
+        if (nethernet != null && nethernet.httpSignalingAddress() != null) {
+            return null;
+        }
+        if (!geyser.config().bedrock().signaling().mode().builtin()) {
+            return "the \"nxs\" signaling mode runs no HTTP signaling, which players who join from the server list"
+                    + " connect to. Set \"mode\" under \"bedrock.signaling\" to \"builtin\" or \"hybrid\" and restart the server.";
+        }
+        return "HTTP signaling is not running, and players who join from the server list connect to it."
+                + " The [Nethernet] messages from the start say why. Restart the server once that is fixed.";
+    }
+
     private boolean resolveServerListEndpoint() {
         String host = config.serverIp();
         if (host.isEmpty()) {
             host = PublicIpDetector.detect();
             if (host == null) {
-                serverListEndpointAvailable = false;
+                unavailableReason = "no public IP was detected. Set server-ip in " + ServerListConfig.FILE_NAME
+                        + " and restart the server.";
                 serverListEndpoint = "";
                 return false;
             }
@@ -872,7 +906,6 @@ class MessServerListManager {
         // Server list joins start with HTTP signaling, which can have a TCP port of its own
         int port = config.serverPortConfigured() ? config.serverPort() : geyser.config().bedrock().signalingPort();
         serverListEndpoint = ServerListConfig.formatIpPort(host, port);
-        serverListEndpointAvailable = true;
 
         if (config.serverIpConfigured() && config.serverPortConfigured()) {
             logger.info(LOG_PREFIX + "Using configured server list endpoint: " + serverListEndpoint);
