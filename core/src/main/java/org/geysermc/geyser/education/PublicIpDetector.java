@@ -79,10 +79,16 @@ final class PublicIpDetector {
     }
 
     static boolean isPublicAddress(InetAddress address) {
+        byte[] bytes = address.getAddress();
+        // Java's site local check misses these two private ranges
+        boolean uniqueLocal = bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc; // fc00::/7
+        boolean carrierGradeNat = bytes.length == 4 && (bytes[0] & 0xff) == 100 && (bytes[1] & 0xc0) == 64; // 100.64.0.0/10
         return !address.isAnyLocalAddress()
             && !address.isLoopbackAddress()
             && !address.isLinkLocalAddress()
             && !address.isSiteLocalAddress()
-            && !address.isMulticastAddress();
+            && !address.isMulticastAddress()
+            && !uniqueLocal
+            && !carrierGradeNat;
     }
 }

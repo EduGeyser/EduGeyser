@@ -62,6 +62,16 @@ class ServerListAddressTest {
             ServerListAddress.pick(announced(List.of(), List.of(PUBLIC_V6, PUBLIC_V4)), false).host());
     }
 
+    @Test
+    void skipsAdvertisedAddressesTheInternetCannotReach() {
+        List<InetSocketAddress> advertised = List.of(
+            new InetSocketAddress("fd00::1", 19132), // IPv6 unique local
+            new InetSocketAddress("100.64.0.5", 19132), // carrier-grade NAT
+            PUBLIC_V4);
+
+        assertEquals("203.0.113.7", ServerListAddress.pick(announced(advertised, List.of()), false).host());
+    }
+
     private static NetherNetServer.Announced announced(List<InetSocketAddress> advertised, List<InetSocketAddress> discovered) {
         return new NetherNetServer.Announced(19132, advertised, true, discovered);
     }
