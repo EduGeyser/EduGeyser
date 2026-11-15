@@ -120,13 +120,39 @@ class MessServerListManager {
             return;
         }
 
-        if (!resolveServerListEndpoint()) {
-            logger.error(LOG_PREFIX + "Could not auto-detect a public server IP. " +
-                    "Server list registration is disabled until server-ip is set in serverlist_config.yml.");
+        if (config.serverIpConfigured()) {
+            useEndpoint(config.serverIp(), "from server-ip");
+            startSavedAccounts();
+        } else {
+            // Off the startup thread: STUN discovery answers a moment after NetherNet starts
+            scheduler.execute(this::findEndpointThenStart);
+        }
+    }
+
+    private void findEndpointThenStart() {
+        ServerListAddress.Found found;
+        try {
+            NethernetManagerImpl nethernet = geyser.getNethernetManagerImpl();
+            found = ServerListAddress.find(() -> nethernet == null ? null : nethernet.announced());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             return;
         }
+        if (shutdownBarrier.isShutdownRequested()) {
+            return;
+        }
+        if (found == null) {
+            unavailableReason = "no public IP was detected. Set server-ip in " + ServerListConfig.FILE_NAME
+                    + " and restart the server.";
+            logger.error(LOG_PREFIX + "Could not auto-detect a public server IP. " +
+                    "Server list registration is disabled until server-ip is set in " + ServerListConfig.FILE_NAME + ".");
+            return;
+        }
+        useEndpoint(found.host(), found.source());
+        startSavedAccounts();
+    }
 
-        // Start auth flows for existing accounts
+    private void startSavedAccounts() {
         for (int i = 0; i < accounts.size(); i++) {
             final int idx = i;
             ServerListAccount account = accounts.get(i);
@@ -419,6 +445,10 @@ class MessServerListManager {
         String unavailable = unavailableReason;
         if (unavailable != null) {
             source.sendMessage(LOG_PREFIX + "Server list registration is off: " + unavailable);
+            return;
+        }
+        if (serverListEndpoint.isEmpty()) {
+            source.sendMessage(LOG_PREFIX + "Still looking up this server's public address. Try again in a moment.");
             return;
         }
 
@@ -891,18 +921,11 @@ class MessServerListManager {
                 + " The [Nethernet] messages from the start say why. Restart the server once that is fixed.";
     }
 
-    private boolean resolveServerListEndpoint() {
-        String host = config.serverIp();
-        if (host.isEmpty()) {
-            host = PublicIpDetector.detect();
-            if (host == null) {
-                unavailableReason = "no public IP was detected. Set server-ip in " + ServerListConfig.FILE_NAME
-                        + " and restart the server.";
-                serverListEndpoint = "";
-                return false;
-            }
-        }
-
+    /**
+     * @param host   the address players reach this server at
+     * @param source where the address came from, worded to follow "address" in the log line
+     */
+    private void useEndpoint(String host, String source) {
         // Server list joins start with HTTP signaling, which can have a TCP port of its own
         int port = config.serverPortConfigured() ? config.serverPort() : geyser.config().bedrock().signalingPort();
         serverListEndpoint = ServerListConfig.formatIpPort(host, port);
@@ -911,10 +934,10 @@ class MessServerListManager {
             logger.info(LOG_PREFIX + "Using configured server list endpoint: " + serverListEndpoint);
         } else {
             logger.warning(LOG_PREFIX + "Using inferred server list endpoint: " + serverListEndpoint +
-                    ". This probably works, but may cause connection issues if the public address or external port differs. " +
-                    "Set server-ip and server-port in " + ServerListConfig.FILE_NAME + " for reliable server list registration.");
+                    " (address " + source + "). This probably works, but may cause connection issues if the public address"
+                    + " or external port differs. Set server-ip and server-port in " + ServerListConfig.FILE_NAME
+                    + " for reliable server list registration.");
         }
-        return true;
     }
 
     private void saveAllAccounts() {

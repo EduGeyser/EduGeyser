@@ -69,8 +69,7 @@ public final class EducationServices {
     }
 
     /**
-     * Restores saved server list registrations and join codes. Blocks while it detects the
-     * public IP for the server list.
+     * Restores saved server list registrations and join codes.
      */
     public void start() {
         MessServerListManager serverList = new MessServerListManager(geyser, dataFolder, scheduler);

@@ -30,7 +30,10 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import java.net.InetAddress;
 import java.time.Duration;
 
-/** Finds this server's public IPv4 address for the server list when none is configured. */
+/**
+ * Asks public web services for this server's public IP address. The last source of
+ * {@link ServerListAddress}, for servers where NetherNet knows no public address.
+ */
 final class PublicIpDetector {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
@@ -69,14 +72,17 @@ final class PublicIpDetector {
             return false;
         }
         try {
-            InetAddress address = InetAddress.getByName(ip);
-            return !address.isAnyLocalAddress()
-                && !address.isLoopbackAddress()
-                && !address.isLinkLocalAddress()
-                && !address.isSiteLocalAddress()
-                && !address.isMulticastAddress();
+            return isPublicAddress(InetAddress.getByName(ip));
         } catch (Exception e) {
             return false;
         }
+    }
+
+    static boolean isPublicAddress(InetAddress address) {
+        return !address.isAnyLocalAddress()
+            && !address.isLoopbackAddress()
+            && !address.isLinkLocalAddress()
+            && !address.isSiteLocalAddress()
+            && !address.isMulticastAddress();
     }
 }
