@@ -121,8 +121,7 @@ class MessServerListManager {
         }
 
         if (config.serverIpConfigured()) {
-            useEndpoint(config.serverIp(), "from server-ip");
-            startSavedAccounts();
+            useEndpointAndRestore(config.serverIp(), "from server-ip");
         } else {
             // Off the startup thread: STUN discovery answers a moment after NetherNet starts
             scheduler.execute(this::findEndpointThenStart);
@@ -148,15 +147,23 @@ class MessServerListManager {
                     "Server list registration is disabled until server-ip is set in " + ServerListConfig.FILE_NAME + ".");
             return;
         }
-        useEndpoint(found.host(), found.source());
-        startSavedAccounts();
+        useEndpointAndRestore(found.host(), found.source());
     }
 
-    private void startSavedAccounts() {
-        for (int i = 0; i < accounts.size(); i++) {
-            final int idx = i;
-            ServerListAccount account = accounts.get(i);
-            scheduler.execute(() -> runAuthFlow(account, idx));
+    /**
+     * Publishes the address and restores the saved accounts. The saved accounts are listed
+     * before the address is published: from then on /edu serverlist add can add accounts, and
+     * an added account runs its own sign in, so it must not be restored as well.
+     */
+    private void useEndpointAndRestore(String host, String source) {
+        List<ServerListAccount> saved = List.copyOf(accounts);
+        useEndpoint(host, source);
+        for (ServerListAccount account : saved) {
+            // Its current position, for the log; an account removed meanwhile is skipped
+            int index = accounts.indexOf(account);
+            if (index >= 0) {
+                scheduler.execute(() -> runAuthFlow(account, index));
+            }
         }
     }
 
