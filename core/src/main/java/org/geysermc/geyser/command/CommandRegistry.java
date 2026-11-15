@@ -282,7 +282,7 @@ public class CommandRegistry implements EventRegistrar {
         for (GeyserCommand command : EducationCommand.all(geyser)) {
             register(command, this.educationCommands);
         }
-        HelpCommand help = new HelpCommand(EducationServices.COMMAND_ROOT, "help", "geyser.commands.exthelp.desc",
+        HelpCommand help = new HelpCommand(EducationServices.COMMAND_ROOT, "help", "Lists the Education Edition commands.",
             EducationCommand.HELP_PERMISSION, this.educationCommands);
         register(help, this.educationCommands);
         buildRootCommand(EducationCommand.ROOT_PERMISSION, help);

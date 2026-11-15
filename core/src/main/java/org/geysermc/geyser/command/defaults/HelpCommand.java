@@ -30,6 +30,7 @@ import org.geysermc.geyser.api.command.Command;
 import org.geysermc.geyser.api.util.TriState;
 import org.geysermc.geyser.command.GeyserCommand;
 import org.geysermc.geyser.command.GeyserCommandSource;
+import org.geysermc.geyser.education.EducationServices;
 import org.geysermc.geyser.text.ChatColor;
 import org.geysermc.geyser.text.GeyserLocale;
 import org.incendo.cloud.context.CommandContext;
@@ -67,7 +68,10 @@ public class HelpCommand extends GeyserCommand {
         int page = 1;
         int maxPage = 1;
         String translationKey = this.rootCommand.equals(DEFAULT_ROOT_COMMAND) ? "geyser.commands.help.header" : "geyser.commands.extensions.header";
-        String header = GeyserLocale.getPlayerLocaleString(translationKey, source.locale(), page, maxPage);
+        // EduGeyser: /edu is no extension root. Fork strings are English only; the languages submodule stays at upstream
+        String header = this.rootCommand.equals(EducationServices.COMMAND_ROOT)
+            ? "---- EduGeyser Education Commands (Page " + page + "/" + maxPage + ") ----"
+            : GeyserLocale.getPlayerLocaleString(translationKey, source.locale(), page, maxPage);
         source.sendMessage(header);
 
         this.commands.stream()
