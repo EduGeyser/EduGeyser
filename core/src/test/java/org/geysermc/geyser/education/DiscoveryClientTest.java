@@ -168,6 +168,27 @@ class DiscoveryClientTest {
         assertEquals(1, body.get("protocolVersion").getAsInt());
     }
 
+    @Test
+    void updateMatchesCapturedEducationClientPayload() throws IOException {
+        AtomicReference<DiscoveryClient.DiscoveryRequest> captured = new AtomicReference<>();
+        DiscoveryClient client = client("unused-access-token", request -> {
+            captured.set(request);
+            return null;
+        });
+        client.setServerToken("saved-server-token");
+        client.setPasscode("15,3,15,1");
+
+        client.update("New World", "New Host");
+
+        DiscoveryClient.DiscoveryRequest request = captured.get();
+        assertNotNull(request);
+        assertEquals("https://discovery.minecrafteduservices.com/update", request.url());
+        assertEquals("Bearer saved-server-token", request.headers().get("Authorization"));
+        assertEquals("{\"build\":12633000,\"locale\":\"en_US\",\"maxPlayers\":40,\"passcode\":\"15,3,15,1\","
+            + "\"playerCount\":1,\"protocolVersion\":1,\"serverDetails\":\"New Host\",\"serverName\":\"New World\"}",
+            request.jsonBody());
+    }
+
     private static DiscoveryClient client(String accessToken, DiscoveryClient.Transport transport) {
         return new DiscoveryClient(message -> { }, message -> { }, message -> { }, accessToken, transport);
     }

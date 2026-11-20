@@ -283,6 +283,7 @@ class JoinCodeManager {
                 account.active = true;
                 scheduleHeartbeat(account);
                 saveAllAccounts();
+                sendConfiguredNames(account.discoveryClient, account);
                 logger.debug(LOG_PREFIX + "Resumed existing join code for tenant " +
                         account.displayLabel());
                 return;
@@ -321,6 +322,21 @@ class JoinCodeManager {
 
         scheduleHeartbeat(account);
         saveAllAccounts();
+    }
+
+    /**
+     * Sends the configured world and host name for a resumed join code. A resume only sends a
+     * heartbeat, so without this an edit of the config would not show until the code is hosted
+     * anew. The code works whether or not this arrives.
+     */
+    private void sendConfiguredNames(DiscoveryClient client, JoinCodeAccount account) {
+        try {
+            client.update(config.worldName(), config.hostName());
+        } catch (IOException e) {
+            logger.warning(LOG_PREFIX + "Could not send the world and host name from " + JoinCodeConfig.FILE_NAME +
+                    " for " + account.displayLabel() + " (" + e.getMessage() +
+                    "). The join code keeps the names it was registered with.");
+        }
     }
 
     private void scheduleRestoreRetry(JoinCodeAccount account, int index) {

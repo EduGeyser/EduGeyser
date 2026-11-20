@@ -172,25 +172,25 @@ class DiscoveryClient {
     }
 
     /**
-     * Update world metadata on Discovery.
+     * Sends the world and host name of a registration again, with the player count and maximum
+     * that {@link #host} registers. The request is the one an Education 26.33 client sends right
+     * after hosting (captured 2026-11-20).
      */
-    public void update(String serverName, String serverDetails, int playerCount, int maxPlayers) {
-        if (serverToken == null || passcode == null) return;
-        try {
-            JsonObject body = new JsonObject();
-            body.addProperty("build", BUILD_NUMBER);
-            body.addProperty("locale", "en_US");
-            body.addProperty("maxPlayers", maxPlayers);
-            body.addProperty("passcode", passcode);
-            body.addProperty("playerCount", playerCount);
-            body.addProperty("protocolVersion", 1);
-            body.addProperty("serverDetails", serverDetails);
-            body.addProperty("serverName", serverName);
-
-            transport.post(request(DISCOVERY_BASE + "/update", serverToken, body.toString(), false));
-        } catch (IOException e) {
-            errorLogger.accept("[Discovery] Update failed: " + e.getMessage());
+    public void update(String serverName, String serverDetails) throws IOException {
+        if (serverToken == null || passcode == null) {
+            throw new IOException("no registration to update");
         }
+        JsonObject body = new JsonObject();
+        body.addProperty("build", BUILD_NUMBER);
+        body.addProperty("locale", "en_US");
+        body.addProperty("maxPlayers", HOST_MAX_PLAYERS);
+        body.addProperty("passcode", passcode);
+        body.addProperty("playerCount", 1);
+        body.addProperty("protocolVersion", 1);
+        body.addProperty("serverDetails", serverDetails);
+        body.addProperty("serverName", serverName);
+
+        transport.post(request(DISCOVERY_BASE + "/update", serverToken, body.toString(), false));
     }
 
     /**
