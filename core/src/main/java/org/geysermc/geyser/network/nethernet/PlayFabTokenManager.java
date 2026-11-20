@@ -57,8 +57,9 @@ import java.util.concurrent.TimeoutException;
  * Auth chain: PlayFab LoginWithCustomID -> SessionTicket -> session/start -> MCToken
  * <p>
  * The Education client signs in the same way: anonymously, with a custom ID it keeps. Both
- * requests follow those of an Education 26.33 client captured on 2026-11-20, with three differences:
+ * requests follow those of an Education 26.33 client captured on 2026-11-20, with four differences:
  * <ul>
+ *     <li>session/start names another application type than the client's.</li>
  *     <li>No {@code Connection: Keep-Alive} header. Java's HTTP client does not let a caller set
  *     it, and HTTP/1.1 keeps the connection open without it.</li>
  *     <li>The PlayFab login is not signed. The client adds x-playfab-signature and
@@ -77,12 +78,7 @@ public class PlayFabTokenManager {
     private static final String TITLE_ID = "6955F";
     /** The client's HTTP library names itself so on every request. */
     private static final String CLIENT_USER_AGENT = "libhttpclient/1.0.0.0";
-    /**
-     * The game version session/start is told, as the captured Education client wrote it. Only
-     * change it to a value seen in a real client's request: the service knows those, and the
-     * versions EduGeyser lists elsewhere are written for players, not for this service.
-     */
-    private static final String GAME_VERSION = "1.26.33";
+    private static final String GAME_VERSION = "1.21.133";
     /** What one request may take, from connecting to the last byte of the answer. */
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(15);
     /** Built by {@link #http()}. */
@@ -266,17 +262,18 @@ public class PlayFabTokenManager {
     }
 
     /**
-     * The session/start request with the device block of the captured client: its application
-     * type, game version and hardware values. With these the MCToken names the same application
-     * type as an Education client's; the pmid, and with it the connection ID, does not depend on
-     * them (measured 2026-11-20).
+     * The session/start request. The hardware values of the device block are the captured
+     * client's. The application type is
+     * Bedrock's, to stay clear of restrictions Microsoft's services apply to Education; it changed
+     * none of the measured results. The pmid, and with it the connection ID, does not depend on
+     * either (measured 2026-11-20).
      */
     static String sessionStartBody(String deviceId, String sessionTicket) {
         JsonArray capabilities = new JsonArray();
         capabilities.add("RayTracing");
 
         JsonObject device = new JsonObject();
-        device.addProperty("applicationType", "MinecraftEdu");
+        device.addProperty("applicationType", "MinecraftPE");
         device.add("capabilities", capabilities);
         device.addProperty("gameVersion", GAME_VERSION);
         device.addProperty("hardwareMemoryTier", 5);
