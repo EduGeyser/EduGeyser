@@ -260,6 +260,11 @@ class DiscoveryClient {
 
     // ---- HTTP Transport ----
 
+    /**
+     * @param jsonBody the body without the line feed that ends it. The client's JSON writer ends
+     *                 every body with one: the Content-Length of an Education 26.33 client's
+     *                 /host, /update and /heartbeat is one more than their text (captured 2026-11-20).
+     */
     private static DiscoveryRequest request(String url, String bearerToken,
                                             String jsonBody, boolean expectsJsonResponse) {
         return new DiscoveryRequest(url, Map.of(
@@ -267,7 +272,7 @@ class DiscoveryClient {
                 "Authorization", "Bearer " + bearerToken,
                 "api-version", "2.0",
                 "User-Agent", "libhttpclient/1.0.0.0"
-        ), jsonBody, expectsJsonResponse);
+        ), jsonBody + "\n", expectsJsonResponse);
     }
 
     private static @Nullable JsonObject post(DiscoveryRequest request) throws IOException {

@@ -185,7 +185,7 @@ class DiscoveryClientTest {
         assertEquals("https://discovery.minecrafteduservices.com/update", request.url());
         assertEquals("Bearer saved-server-token", request.headers().get("Authorization"));
         assertEquals("{\"build\":12633000,\"locale\":\"en_US\",\"maxPlayers\":40,\"passcode\":\"15,3,15,1\","
-            + "\"playerCount\":1,\"protocolVersion\":1,\"serverDetails\":\"New Host\",\"serverName\":\"New World\"}",
+            + "\"playerCount\":1,\"protocolVersion\":1,\"serverDetails\":\"New Host\",\"serverName\":\"New World\"}\n",
             request.jsonBody());
     }
 
