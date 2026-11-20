@@ -276,7 +276,8 @@ class JoinCodeManager {
         if (canResume) {
             account.discoveryClient.setServerToken(account.serverToken);
             account.discoveryClient.setPasscode(account.passcode);
-            if (account.discoveryClient.heartbeat() == DiscoveryClient.HeartbeatResult.OK) {
+            DiscoveryClient.Heartbeat heartbeat = account.discoveryClient.heartbeat();
+            if (heartbeat.result() == DiscoveryClient.HeartbeatResult.OK) {
                 account.humanReadableCode = DiscoveryClient.parseJoinCode(account.passcode);
                 account.extractTenantId();
                 account.rehosting = false;
@@ -294,8 +295,16 @@ class JoinCodeManager {
             // operator a way to escape an indefinitely unrestorable saved
             // registration by restarting the server. The tradeoff is that a
             // transient failure here can rotate an otherwise valid join code.
-            logger.debug(LOG_PREFIX + "Saved join code no longer active; hosting a new one for tenant " +
-                    account.displayLabel());
+            String saved = account.humanReadableCode != null ? " " + account.humanReadableCode : "";
+            if (heartbeat.result() == DiscoveryClient.HeartbeatResult.REGISTRATION_DEAD) {
+                // The usual case after a long stop: Discovery forgot the code, or its token ran out
+                logger.info(LOG_PREFIX + "The saved join code" + saved + " for " + account.displayLabel() +
+                        " has likely expired; obtaining a new one.");
+                logger.debug(LOG_PREFIX + "Discovery answered the heartbeat with: " + heartbeat.failure());
+            } else {
+                logger.warning(LOG_PREFIX + "The saved join code" + saved + " for " + account.displayLabel() +
+                        " could not be checked (" + heartbeat.failure() + "); obtaining a new one.");
+            }
         } else if (account.serverToken != null && account.passcode != null) {
             // A saved registration exists but points at different networkId
             // halves: an edited connection id, a reset account identity, or a
@@ -617,11 +626,15 @@ class JoinCodeManager {
                 rehost(account);
                 return;
             }
-            switch (client.heartbeat()) {
+            DiscoveryClient.Heartbeat heartbeat = client.heartbeat();
+            switch (heartbeat.result()) {
                 case OK -> account.rehosting = false;
                 case TRANSIENT -> logger.warning(LOG_PREFIX + "Heartbeat failed for tenant " +
-                        account.displayLabel());
-                case REGISTRATION_DEAD -> rehost(account);
+                        account.displayLabel() + ": " + heartbeat.failure());
+                case REGISTRATION_DEAD -> {
+                    logger.debug(LOG_PREFIX + "Discovery answered the heartbeat with: " + heartbeat.failure());
+                    rehost(account);
+                }
             }
         }, HEARTBEAT_INTERVAL_SECONDS, HEARTBEAT_INTERVAL_SECONDS, TimeUnit.SECONDS);
 

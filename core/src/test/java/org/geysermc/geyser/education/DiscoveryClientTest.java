@@ -89,7 +89,7 @@ class DiscoveryClientTest {
         client.setServerToken("saved-server-token");
         client.setPasscode("15,3,15,1");
 
-        assertEquals(DiscoveryClient.HeartbeatResult.OK, client.heartbeat());
+        assertEquals(DiscoveryClient.HeartbeatResult.OK, client.heartbeat().result());
 
         DiscoveryClient.DiscoveryRequest request = captured.get();
         assertNotNull(request);
@@ -119,7 +119,7 @@ class DiscoveryClientTest {
             client.setServerToken("saved-server-token");
             client.setPasscode("15,3,15,1");
 
-            assertEquals(DiscoveryClient.HeartbeatResult.REGISTRATION_DEAD, client.heartbeat(),
+            assertEquals(DiscoveryClient.HeartbeatResult.REGISTRATION_DEAD, client.heartbeat().result(),
                     "HTTP " + status + " should invalidate the registration");
         }
     }
@@ -138,8 +138,8 @@ class DiscoveryClientTest {
         timeout.setServerToken("saved-server-token");
         timeout.setPasscode("15,3,15,1");
 
-        assertEquals(DiscoveryClient.HeartbeatResult.TRANSIENT, serverFailure.heartbeat());
-        assertEquals(DiscoveryClient.HeartbeatResult.TRANSIENT, timeout.heartbeat());
+        assertEquals(DiscoveryClient.HeartbeatResult.TRANSIENT, serverFailure.heartbeat().result());
+        assertEquals(DiscoveryClient.HeartbeatResult.TRANSIENT, timeout.heartbeat().result());
     }
 
     @Test

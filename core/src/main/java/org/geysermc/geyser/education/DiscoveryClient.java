@@ -67,6 +67,15 @@ class DiscoveryClient {
         TRANSIENT
     }
 
+    /**
+     * A heartbeat's outcome. Callers word the failure themselves: a refused heartbeat is often
+     * an expired join code, which is no malfunction.
+     *
+     * @param failure what the service or the network answered, null after a heartbeat that worked
+     */
+    record Heartbeat(HeartbeatResult result, @Nullable String failure) {
+    }
+
     /** IOException carrying the HTTP status code so callers can classify failures. */
     public static class HttpStatusException extends IOException {
         final int status;
@@ -147,8 +156,10 @@ class DiscoveryClient {
      * Send a heartbeat to keep the join code alive.
      * Should be called every 100 seconds.
      */
-    public HeartbeatResult heartbeat() {
-        if (serverToken == null || passcode == null) return HeartbeatResult.TRANSIENT;
+    public Heartbeat heartbeat() {
+        if (serverToken == null || passcode == null) {
+            return new Heartbeat(HeartbeatResult.TRANSIENT, "no registration to keep alive");
+        }
         try {
             JsonObject body = new JsonObject();
             body.addProperty("build", BUILD_NUMBER);
@@ -158,16 +169,12 @@ class DiscoveryClient {
             body.addProperty("transportType", 2);
 
             transport.post(request(DISCOVERY_BASE + "/heartbeat", serverToken, body.toString(), false));
-            return HeartbeatResult.OK;
+            return new Heartbeat(HeartbeatResult.OK, null);
         } catch (HttpStatusException e) {
-            errorLogger.accept("[Discovery] Heartbeat failed: " + e.getMessage());
-            if (e.status == 401 || e.status == 403 || e.status == 404) {
-                return HeartbeatResult.REGISTRATION_DEAD;
-            }
-            return HeartbeatResult.TRANSIENT;
+            boolean dead = e.status == 401 || e.status == 403 || e.status == 404;
+            return new Heartbeat(dead ? HeartbeatResult.REGISTRATION_DEAD : HeartbeatResult.TRANSIENT, e.getMessage());
         } catch (IOException e) {
-            errorLogger.accept("[Discovery] Heartbeat failed: " + e.getMessage());
-            return HeartbeatResult.TRANSIENT;
+            return new Heartbeat(HeartbeatResult.TRANSIENT, e.getMessage());
         }
     }
 
