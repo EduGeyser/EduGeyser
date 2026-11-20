@@ -32,11 +32,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class JoinCodeManagerTest {
 
     @Test
-    void registersThePmidAsAGuidTheWayTheClientDoes() {
+    void registersTheNetworkIdTheWayTheClientDoes() {
         JoinCodeManager.NetworkIdParts parts =
             new JoinCodeManager.NetworkIdParts("123456789012345678", "0123456789abcdef0123456789abcdef");
 
-        assertEquals("{\"nnid\":\"123456789012345678\",\"pmid\":\"01234567-89ab-cdef-0123-456789abcdef\",\"type\":\"jsonrpc\"}",
+        assertEquals("{\"nnid\":\"123456789012345678\",\"pmid\":\"01234567-89ab-cdef-0123-456789abcdef\",\"type\":\"jsonrpc\"}\n",
             parts.envelope());
         // The connection ID and the saved session keep the form without dashes
         assertEquals("0123456789abcdef0123456789abcdef", parts.pmid());

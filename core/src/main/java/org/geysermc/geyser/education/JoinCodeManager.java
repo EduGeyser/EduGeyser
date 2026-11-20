@@ -516,16 +516,18 @@ class JoinCodeManager {
          * along with the Type 3 signaling their numeric registrations pointed
          * at.
          * <p>
-         * The pmid goes in as a GUID with dashes, as an Education 26.33 client
-         * registers it (captured 2026-11-20). Joining clients also accepted it
-         * without dashes, which is how EduGeyser registered it before.
+         * The pmid goes in as a GUID with dashes and the text ends with a line
+         * feed, as an Education 26.33 client registers it (captured
+         * 2026-11-20): its JSON writer ends every document that way. Joining
+         * clients also accepted the pmid without dashes and no line feed,
+         * which is how EduGeyser registered it before.
          */
         String envelope() {
             JsonObject envelope = new JsonObject();
             envelope.addProperty("nnid", connectionId);
             envelope.addProperty("pmid", guid(pmid));
             envelope.addProperty("type", "jsonrpc");
-            return envelope.toString();
+            return envelope + "\n";
         }
 
         /** 32 hex characters with a GUID's dashes; anything else is returned as it is. */
