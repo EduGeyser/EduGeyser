@@ -502,8 +502,11 @@ class JoinCodeManager {
      * PlayFab account (re-auth with the same CustomId keeps it, verified),
      * whose identity Geyser persists beside the connection id, so both halves
      * are stable across restarts while their files are untouched.
+     *
+     * @param pmid the pmid as 32 hex characters without dashes, the form the connection ID
+     *             holds and the session file saves
      */
-    private record NetworkIdParts(String connectionId, String pmid) {
+    record NetworkIdParts(String connectionId, String pmid) {
 
         /**
          * The Discovery networkId registered for join codes: the JSON
@@ -512,13 +515,26 @@ class JoinCodeManager {
          * an envelope registration, but they died with the 26.32 auto update,
          * along with the Type 3 signaling their numeric registrations pointed
          * at.
+         * <p>
+         * The pmid goes in as a GUID with dashes, as an Education 26.33 client
+         * registers it (captured 2026-11-20). Joining clients also accepted it
+         * without dashes, which is how EduGeyser registered it before.
          */
         String envelope() {
             JsonObject envelope = new JsonObject();
             envelope.addProperty("nnid", connectionId);
-            envelope.addProperty("pmid", pmid);
+            envelope.addProperty("pmid", guid(pmid));
             envelope.addProperty("type", "jsonrpc");
             return envelope.toString();
+        }
+
+        /** 32 hex characters with a GUID's dashes; anything else is returned as it is. */
+        private static String guid(String hex) {
+            if (hex.length() != 32) {
+                return hex;
+            }
+            return hex.substring(0, 8) + "-" + hex.substring(8, 12) + "-" + hex.substring(12, 16) + "-"
+                    + hex.substring(16, 20) + "-" + hex.substring(20);
         }
     }
 
