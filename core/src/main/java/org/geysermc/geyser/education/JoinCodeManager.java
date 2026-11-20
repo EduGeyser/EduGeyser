@@ -344,7 +344,7 @@ class JoinCodeManager {
         } catch (IOException e) {
             logger.warning(LOG_PREFIX + "Could not send the world and host name from " + JoinCodeConfig.FILE_NAME +
                     " for " + account.displayLabel() + " (" + e.getMessage() +
-                    "). The join code keeps the names it was registered with.");
+                    "). The join code works all the same.");
         }
     }
 
@@ -557,7 +557,7 @@ class JoinCodeManager {
 
         /** 32 hex characters with a GUID's dashes; anything else is returned as it is. */
         private static String guid(String hex) {
-            if (hex.length() != 32) {
+            if (!hex.matches("[0-9a-f]{32}")) {
                 return hex;
             }
             return hex.substring(0, 8) + "-" + hex.substring(8, 12) + "-" + hex.substring(12, 16) + "-"

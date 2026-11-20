@@ -41,4 +41,12 @@ class JoinCodeManagerTest {
         // The connection ID and the saved session keep the form without dashes
         assertEquals("0123456789abcdef0123456789abcdef", parts.pmid());
     }
+
+    @Test
+    void leavesAPmidThatIsNot32HexCharactersAsItIs() {
+        String notHex = "g123456789abcdef0123456789abcdef";
+
+        assertEquals("{\"nnid\":\"1\",\"pmid\":\"" + notHex + "\",\"type\":\"jsonrpc\"}\n",
+            new JoinCodeManager.NetworkIdParts("1", notHex).envelope());
+    }
 }

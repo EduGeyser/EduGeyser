@@ -58,8 +58,12 @@ final class EducationHttp {
 
     /** A response of any status; callers decide what an error status means. */
     record Response(int status, String body) {
+        /**
+         * Anything but 2xx. That includes a redirect the client did not follow, such as one from
+         * HTTPS to HTTP: its body is not the answer the caller asked for.
+         */
         boolean failed() {
-            return status >= 400;
+            return status < 200 || status >= 300;
         }
     }
 
