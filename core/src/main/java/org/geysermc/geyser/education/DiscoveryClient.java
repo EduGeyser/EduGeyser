@@ -44,8 +44,10 @@ import java.util.function.Consumer;
 class DiscoveryClient {
 
     private static final String DISCOVERY_BASE = "https://discovery.minecrafteduservices.com";
-    // As captured from a real 26.x client's /host request.
-    private static final int BUILD_NUMBER = 12632000;
+    // The build an Education 26.33 client names in its sign in to Minecraft Education Services,
+    // captured 2026-11-20. A 26.32 client's /host request, captured earlier, named 12632000, so
+    // the number follows the game version: 1.26.33.0.
+    private static final int BUILD_NUMBER = 12633000;
     // Discovery may reject joins when playerCount reaches maxPlayers. EduGeyser
     // deliberately leaves authoritative capacity enforcement to the backend,
     // so keep the initial reported count (1) safely below this protocol value.

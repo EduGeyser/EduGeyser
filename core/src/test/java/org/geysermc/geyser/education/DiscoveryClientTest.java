@@ -68,7 +68,7 @@ class DiscoveryClientTest {
 
         JsonObject body = body(request);
         assertEquals(9, body.size());
-        assertEquals(12632000, body.get("build").getAsInt());
+        assertEquals(12633000, body.get("build").getAsInt());
         assertEquals("en_US", body.get("locale").getAsString());
         assertEquals(40, body.get("maxPlayers").getAsInt());
         assertEquals("nethernet-id", body.get("networkId").getAsString());
@@ -99,7 +99,7 @@ class DiscoveryClientTest {
 
         JsonObject body = body(request);
         assertEquals(5, body.size());
-        assertEquals(12632000, body.get("build").getAsInt());
+        assertEquals(12633000, body.get("build").getAsInt());
         assertEquals("en_US", body.get("locale").getAsString());
         assertEquals("15,3,15,1", body.get("passcode").getAsString());
         assertEquals(1, body.get("protocolVersion").getAsInt());
@@ -162,7 +162,7 @@ class DiscoveryClientTest {
 
         JsonObject body = body(request);
         assertEquals(4, body.size());
-        assertEquals(12632000, body.get("build").getAsInt());
+        assertEquals(12633000, body.get("build").getAsInt());
         assertEquals("en_US", body.get("locale").getAsString());
         assertEquals("15,3,15,1", body.get("passcode").getAsString());
         assertEquals(1, body.get("protocolVersion").getAsInt());
