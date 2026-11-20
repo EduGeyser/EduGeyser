@@ -218,8 +218,8 @@ class MessServerListManager {
 
     /**
      * Completes the auth flow by registering/hosting the server.
-     * Returns false when shutdown won the lifecycle race before completion.
-     * Throws on other failures so callers can distinguish them from shutdown.
+     * Returns false when shutdown or the removal of the account won the race before completion.
+     * Throws on other failures so callers can distinguish them from those.
      */
     private boolean completeAuthFlow(ServerListAccount account, int index) throws Exception {
         ShutdownBarrier.Lease lease = shutdownBarrier.tryEnter();
@@ -227,31 +227,40 @@ class MessServerListManager {
             return false;
         }
         try (lease) {
-            if (account.serverId != null && !account.serverId.isEmpty()) {
-                fetchServerToken(account);
-            } else {
-                registerNewServer(account);
-                logger.debug(LOG_PREFIX + "Account #" + (index + 1) + " registered with server ID: " + account.serverId);
+            // Held against removeAccount's cleanup, which would otherwise run before the server ID
+            // of a registration in flight exists, and leave the server registered and hosted
+            synchronized (account) {
+                if (stopRequested(account)) return false;
+                if (account.serverId != null && !account.serverId.isEmpty()) {
+                    fetchServerToken(account);
+                } else {
+                    registerNewServer(account);
+                    logger.debug(LOG_PREFIX + "Account #" + (index + 1) + " registered with server ID: " + account.serverId);
+                }
+
+                if (stopRequested(account)) return false;
+                tryEditTenantSettings(account);
+                if (stopRequested(account)) return false;
+                hostServer(account);
+                if (stopRequested(account)) return false;
+                tryEditServerInfo(account);
+                account.extractTenantId();
+                account.active = true;
+                saveAllAccounts();
+
+                logger.info(LOG_PREFIX + "Account #" + (index + 1) + " hosted at " + serverListEndpoint +
+                        " (" + account.displayLabel() + ")");
+
+                if (stopRequested(account)) return false;
+                scheduleServerUpdates(account);
+                scheduleTokenRefresh(account);
+                return true;
             }
-
-            if (shutdownBarrier.isShutdownRequested()) return false;
-            tryEditTenantSettings(account);
-            if (shutdownBarrier.isShutdownRequested()) return false;
-            hostServer(account);
-            if (shutdownBarrier.isShutdownRequested()) return false;
-            tryEditServerInfo(account);
-            account.extractTenantId();
-            account.active = true;
-            saveAllAccounts();
-
-            logger.info(LOG_PREFIX + "Account #" + (index + 1) + " hosted at " + serverListEndpoint +
-                    " (" + account.displayLabel() + ")");
-
-            if (shutdownBarrier.isShutdownRequested()) return false;
-            scheduleServerUpdates(account);
-            scheduleTokenRefresh(account);
-            return true;
         }
+    }
+
+    private boolean stopRequested(ServerListAccount account) {
+        return shutdownBarrier.isShutdownRequested() || account.removed;
     }
 
     private void restoreOrAuthenticate(ServerListAccount account, int index) throws IOException, InterruptedException {
@@ -508,6 +517,7 @@ class MessServerListManager {
         }
         ServerListAccount account = accounts.get(index);
 
+        account.removed = true;
         cancelRestoreRetry(account);
         cancelDeviceCodeRetry(account);
         cancelAccountTasks(account);
@@ -518,7 +528,18 @@ class MessServerListManager {
                 (" (" + account.displayLabel() + ")"));
 
         // The remote cleanup can block on network timeouts, so it runs off the command thread.
-        scheduler.execute(() -> {
+        scheduler.execute(() -> cleanUpRemoved(account));
+    }
+
+    /**
+     * Dehosts a removed account and deletes its registration. Waits for a registration or
+     * hosting in flight, so it sees the server ID and token that one created.
+     */
+    private void cleanUpRemoved(ServerListAccount account) {
+        synchronized (account) {
+            // A flow that finished just before the removal may have scheduled these since
+            cancelAccountTasks(account);
+
             if (account.serverToken != null) {
                 try {
                     dehostServer(account);
@@ -540,7 +561,7 @@ class MessServerListManager {
                             + account.serverId + ": " + e.getMessage());
                 }
             }
-        });
+        }
     }
 
     // ---- Device Code OAuth ----

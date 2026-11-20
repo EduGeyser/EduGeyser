@@ -60,6 +60,12 @@ class ServerListAccount {
      * so a sign in abandoned by a shutdown does not ask for a new one on every later start.
      */
     volatile boolean awaitingFirstSignIn = false;
+    /**
+     * Removed with {@code /edu serverlist remove}. Registering and hosting stop at their next
+     * step, and the removal cleans up what they created. Both hold the account's monitor for
+     * their requests to MESS, so the cleanup never runs in the middle of a registration.
+     */
+    volatile boolean removed = false;
 
     // Update cadence: the player count last successfully reported to MESS and when.
     // -1 forces a send on the first tick after hosting.
