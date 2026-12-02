@@ -105,7 +105,7 @@ The rest of the [wiki](https://edugeyser.org/wiki/) covers the Geyser features E
 Two opt-in properties build against checkouts placed next to this one instead of the pinned versions:
 
 - `-PlocalNetworkM` uses the sibling NetworkM checkout for every NetworkM module the build resolves. Set `-PnetworkMDir=/path/to/NetworkM` to use another checkout.
-- `-PlocalProtocol` uses the sibling CloudburstProtocol checkout for the protocol modules.
+- `-PlocalProtocol` uses the sibling CloudburstProtocol checkout for the protocol modules. Set `-PprotocolDir=/path/to/CloudburstProtocol` to use another checkout.
 
 They can be combined. Without them, builds use the pinned versions.
 

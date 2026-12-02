@@ -47,9 +47,10 @@ if (extra.has("localNetworkM")) {
 // pass -PlocalProtocol to substitute the JitPack-pinned protocol modules
 // with the local build. Normal and release builds keep using the pinned hash.
 if (extra.has("localProtocol")) {
-    val cloudburstProtocol = file("../CloudburstProtocol")
-    require(cloudburstProtocol.isDirectory) {
-        "-PlocalProtocol was set but ${cloudburstProtocol.absolutePath} does not exist"
+    val cloudburstProtocol = file(providers.gradleProperty("protocolDir").getOrElse("../CloudburstProtocol"))
+    require(cloudburstProtocol.resolve("settings.gradle.kts").isFile) {
+        "-PlocalProtocol requires CloudburstProtocol at ${cloudburstProtocol.absolutePath}. " +
+            "Set -PprotocolDir=/path/to/CloudburstProtocol to use another checkout."
     }
     includeBuild(cloudburstProtocol) {
         dependencySubstitution {
