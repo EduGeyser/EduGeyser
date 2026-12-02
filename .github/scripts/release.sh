@@ -217,6 +217,17 @@ missing_assets() {
     comm -23 <(echo "$required_assets") <(sort -u)
 }
 
+# Name and SHA-256 of each jar of this build, in the form GitHub lists its assets in
+jar_digests=$(for platform in "${PLATFORMS[@]}"; do
+    printf 'EduGeyser-%s.jar\tsha256:%s\n' "$platform" \
+        "$(sha256sum < "$JARS/EduGeyser-$platform.jar" | cut -d' ' -f1)"
+done | sort)
+
+# Prints the jars of this build that the assets on stdin (name and digest) don't match
+changed_assets() {
+    comm -23 <(echo "$jar_digests") <(sort -u) | cut -f1
+}
+
 github_id=""
 while IFS=$'\t' read -r id release_tag _ draft; do
     [ "$release_tag" = "$tag" ] || continue
@@ -225,14 +236,18 @@ while IFS=$'\t' read -r id release_tag _ draft; do
         exit 0
     fi
     # Inside this loop, nothing may read stdin: it holds the release list
-    missing=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" \
-        --jq '.assets[] | select(.state == "uploaded") | .name' </dev/null | missing_assets)
-    if [ -z "$missing" ]; then
-        github_id=$id
-    else
+    assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" \
+        --jq '.assets[] | select(.state == "uploaded") | [.name, .digest] | @tsv' </dev/null)
+    if [ -n "$(cut -f1 <<<"$assets" | missing_assets)" ]; then
         # Left by a run that failed before its uploads finished
         gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id" </dev/null >/dev/null
+        continue
     fi
+    # Two builds of one commit can differ, and Codeberg must get the jars GitHub has
+    changed=$(changed_assets <<<"$assets")
+    [ -z "$changed" ] || fail "GitHub's draft $tag holds another build's $(echo $changed)." \
+        "To release this build instead, delete the draft on GitHub and Codeberg and run Release again."
+    github_id=$id
 done <<<"$github_releases"
 
 if [ -z "$github_id" ]; then
