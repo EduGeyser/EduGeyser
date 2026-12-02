@@ -1,7 +1,8 @@
 name: Build
 
 # Builds and tests every push and pull request. When a release is requested, release.yml drafts
-# it from the jars of a successful master build.
+# it from the jars of a successful master build. Run it by hand for a commit that has none, such
+# as one whose push only changed the files listed below, or one whose jars have expired.
 on:
   push:
     paths-ignore: &unbuilt
@@ -20,6 +21,7 @@ on:
       - '.github/workflows/publish-release.yml'
   pull_request:
     paths-ignore: *unbuilt
+  workflow_dispatch:
 
 permissions:
   contents: read

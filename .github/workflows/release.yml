@@ -40,15 +40,15 @@ jobs:
         id: build
         run: |
           run_id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs" \
-            -f head_sha="$GITHUB_SHA" -f branch="$GITHUB_REF_NAME" -f event=push -f status=success \
-            --jq '.workflow_runs[0].id // empty')
+            -f head_sha="$GITHUB_SHA" -f branch="$GITHUB_REF_NAME" -f status=success \
+            --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")][0].id // empty')
           if [ -z "$run_id" ]; then
-            echo "::error::$GITHUB_REF_NAME at $GITHUB_SHA has no successful Build run, so there are no jars to release"
+            echo "::error::$GITHUB_REF_NAME at $GITHUB_SHA has no successful Build run. Run the Build workflow on $GITHUB_REF_NAME, then this one again."
             exit 1
           fi
           available=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?name=EduGeyser" --jq 'any(.artifacts[]; .expired == false)')
           if [ "$available" != true ]; then
-            echo "::error::The jars of Build run $run_id are no longer available"
+            echo "::error::The jars of Build run $run_id have expired. Run the Build workflow on $GITHUB_REF_NAME, then this one again."
             exit 1
           fi
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
