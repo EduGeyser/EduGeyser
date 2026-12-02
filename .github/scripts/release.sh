@@ -33,12 +33,46 @@ codeberg_status() {
     curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: token $CODEBERG_TOKEN" "$CODEBERG_API$1"
 }
 
-# --- The jars must come from this commit and carry no build number ---
+# --- The jars must come from this commit, carry no build number and hold what EduGeyser needs ---
 
 prop() {
     sed -n "s/^$1=//p" <<<"$props" | tr -d '\r'
 }
 
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Lists the entries of the jars nested in a jar, where Fabric and NeoForge keep libraries. set -e
+# doesn't reach into $(...), so each step returns its own failure.
+nested_entries() {
+    local jar=$1 listing=$2 inner
+    for inner in $(grep '^META-INF/jars/.*\.jar$' <<<"$listing" || true); do
+        unzip -p "$jar" "$inner" > "$work/nested.jar" || return
+        unzip -Z1 "$work/nested.jar" || return
+    done
+}
+
+# Prints the prefix the current jar relocates a library under, or nothing if it doesn't. Core's
+# class $1 names the library's class $2, and class files hold such names as plain text. The prefix
+# must start with a common top-level package, since the byte before each name can be a letter.
+relocation() {
+    local named
+    named=$(unzip -p "$jar" "$1" | grep -aoE "((org|io|com|net)/[A-Za-z0-9_/]*)?$2" | sed -n 1p) || return
+    [ -n "$named" ] || return
+    echo "${named%"$2"}"
+}
+
+webrtc_natives=(
+    libwebrtc-java-linux-aarch32.so
+    libwebrtc-java-linux-aarch64.so
+    libwebrtc-java-linux-x86_64.so
+    libwebrtc-java-macos-aarch64.dylib
+    libwebrtc-java-macos-x86_64.dylib
+    webrtc-java-windows-aarch64.dll
+    webrtc-java-windows-x86_64.dll
+)
+
+missing=()
 for platform in "${PLATFORMS[@]}"; do
     jar="$JARS/EduGeyser-$platform.jar"
     [ -f "$jar" ] || fail "The build has no $(basename "$jar")"
@@ -47,7 +81,66 @@ for platform in "${PLATFORMS[@]}"; do
     [ "$(prop git.branch)" = "$BRANCH" ] || fail "$jar was built from branch $(prop git.branch), not $BRANCH"
     # GeyserMC's news targets its own build numbers; releases have always carried none
     [ "$(prop git.build.number)" = -1 ] || fail "$jar has build number $(prop git.build.number)"
+
+    networkm=$(relocation org/geysermc/geyser/network/nethernet/NetherNetServer.class \
+        io/github/sendablemetatype/netty/channel/nethernet/NetherNetServerChannel) \
+        || fail "Cannot find where $jar keeps NetworkM"
+    protocol=$(relocation org/geysermc/geyser/network/bedrock/GameProtocol.class \
+        org/cloudburstmc/protocol/bedrock/codec/BedrockCodec) \
+        || fail "Cannot find where $jar keeps the protocol library"
+    netty_channel="^${networkm}io/github/sendablemetatype/netty/channel"
+    bedrock="^${protocol}org/cloudburstmc/protocol/bedrock"
+
+    # What the jar needs, as regular expressions. NetherNet and NXS must sit in the jar itself next
+    # to webrtc-java, because NeoForge loads nested jars in a layer that can't see the mod's own
+    # classes.
+    in_jar=(
+        '^languages/texts/en_US\.properties$'
+        '^mappings/[^/]+\.nbt$'
+        "$netty_channel/nethernet/NetherNetServerChannel\.class$"
+        "$netty_channel/nethernet/nxs/ProviderClient\.class$"
+        '^io/github/sendablemetatype/webrtc/RTCPeerConnection\.class$'
+    )
+    # These may also come from a nested jar
+    anywhere=(
+        "$netty_channel/TransportDisconnectReason\.class$"
+        '^org/bouncycastle/jce/provider/BouncyCastleProvider\.class$'
+        '^org/bouncycastle/cert/X509v3CertificateBuilder\.class$'
+        '^org/jose4j/jws/JsonWebSignature\.class$'
+        '^org/shredzone/acme4j/Session\.class$'
+        "$bedrock/codec/v[0-9]+/Bedrock_v[0-9]+\.class$"
+        # The Education fork's codec and connection modules, which upstream's lack
+        "$bedrock/codec/v[0-9]+/serializer/EducationStartGameSerializer_v[0-9]+\.class$"
+        "$bedrock/util/EducationTokenValidationResult\.class$"
+    )
+    # The proxy platforms take all of Netty from the proxy, and Fabric and NeoForge take its HTTP
+    # codec from Minecraft
+    case $platform in
+        BungeeCord | Velocity | ViaProxy) ;;
+        Fabric | NeoForge) anywhere+=('^io/netty/handler/codec/haproxy/HAProxyMessageDecoder\.class$') ;;
+        *) anywhere+=('^io/netty/handler/codec/haproxy/HAProxyMessageDecoder\.class$'
+            '^io/netty/handler/codec/http/HttpServerCodec\.class$') ;;
+    esac
+
+    entries=$(unzip -Z1 "$jar") || fail "Cannot list the entries of $jar"
+    nested=$(nested_entries "$jar" "$entries") || fail "Cannot list the jars nested in $jar"
+    for pattern in "${in_jar[@]}"; do
+        grep -Eq -- "$pattern" <<<"$entries" \
+            || missing+=("$(basename "$jar") has no entry matching $pattern in the jar itself")
+    done
+    # webrtc-java loads its natives from the jar root
+    for native in "${webrtc_natives[@]}"; do
+        grep -qxF -- "$native" <<<"$entries" || missing+=("$(basename "$jar") has no $native at its root")
+    done
+    for pattern in "${anywhere[@]}"; do
+        grep -Eq -- "$pattern" <<<"$entries"$'\n'"$nested" \
+            || missing+=("$(basename "$jar") has no entry matching $pattern, nested jars included")
+    done
 done
+if [ ${#missing[@]} -gt 0 ]; then
+    printf '::error::%s\n' "${missing[@]}"
+    exit 1
+fi
 
 # --- Version: the next patch on the line in .github/edugeyser-release.properties ---
 
