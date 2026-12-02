@@ -35,7 +35,7 @@ missing_assets() {
 
 github_release=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
     --jq ".[] | select(.tag_name == \"$TAG\") | @json" | head -n 1)
-[ -n "$github_release" ] || fail "GitHub has no release $TAG. The Release workflow drafts one after each master build."
+[ -n "$github_release" ] || fail "GitHub has no release $TAG. Run the Release workflow on master to draft one."
 github_id=$(jq -r '.id' <<<"$github_release")
 github_draft=$(jq -r '.draft' <<<"$github_release")
 sha=$(jq -r '.target_commitish' <<<"$github_release")

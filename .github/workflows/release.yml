@@ -1,13 +1,16 @@
 name: Release
 
-# Every successful build of a push to master becomes a draft release on GitHub and Codeberg,
-# with the same tag, notes and jars. Edit the notes on GitHub, then publish both with
-# publish-release.yml. The version line is in .github/edugeyser-release.properties.
+# Drafts a release when run on master. The commit master is at becomes a draft release on GitHub
+# and Codeberg with the same tag, notes and jars, which come from that commit's Build run. Edit
+# the notes on GitHub, then publish both with publish-release.yml. The version line is in
+# .github/edugeyser-release.properties.
 on:
-  workflow_run:
-    workflows: [Build]
-    types: [completed]
-    branches: [master]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only check the jars and show the tag and notes. Works on any branch.
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -20,10 +23,7 @@ concurrency:
 
 jobs:
   release:
-    if: >-
-      github.repository == 'EduGeyser/EduGeyser'
-      && github.event.workflow_run.conclusion == 'success'
-      && github.event.workflow_run.event == 'push'
+    if: github.repository == 'EduGeyser/EduGeyser'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -32,15 +32,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
 
+      - name: Find Build
+        id: build
+        run: |
+          run_id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f branch="$GITHUB_REF_NAME" -f event=push -f status=success \
+            --jq '.workflow_runs[0].id // empty')
+          if [ -z "$run_id" ]; then
+            echo "::error::$GITHUB_REF_NAME at $GITHUB_SHA has no successful Build run, so there are no jars to release"
+            exit 1
+          fi
+          available=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?name=EduGeyser" --jq 'any(.artifacts[]; .expired == false)')
+          if [ "$available" != true ]; then
+            echo "::error::The jars of Build run $run_id are no longer available"
+            exit 1
+          fi
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Download Jars
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.build.outputs.run-id }}
           github-token: ${{ github.token }}
           name: EduGeyser
           path: jars
@@ -48,7 +66,9 @@ jobs:
       - name: Release
         run: bash .github/scripts/release.sh
         env:
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+          DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           JARS: jars
           GH_TOKEN: ${{ github.token }}
           CODEBERG_REPO: SendableMetatype/EduGeyser

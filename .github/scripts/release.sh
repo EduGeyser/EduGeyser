@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Drafts the release of one master build on GitHub and Codeberg with the same tag, notes and jars.
-# Run by .github/workflows/release.yml. Both stay drafts: edit the notes on GitHub, then the
-# Publish release workflow (.github/scripts/publish-release.sh) publishes both. A rerun keeps a
-# complete draft, edited notes included, and replaces only a draft whose uploads did not finish.
+# Run by .github/workflows/release.yml when a release is requested. Both stay drafts: edit the
+# notes on GitHub, then the Publish release workflow (.github/scripts/publish-release.sh)
+# publishes both. A rerun keeps a complete draft, edited notes included, and replaces only a
+# draft whose uploads did not finish.
 set -euo pipefail
 
-: "${SHA:?}" "${JARS:?}" "${GH_TOKEN:?}" "${GITHUB_REPOSITORY:?}" "${CODEBERG_REPO:?}"
+: "${SHA:?}" "${BRANCH:?}" "${JARS:?}" "${GH_TOKEN:?}" "${GITHUB_REPOSITORY:?}" "${CODEBERG_REPO:?}"
 PLATFORMS=(BungeeCord Fabric NeoForge Spigot Standalone Velocity ViaProxy)
 CODEBERG_API="https://codeberg.org/api/v1/repos/$CODEBERG_REPO"
 
@@ -14,9 +15,12 @@ fail() {
     exit 1
 }
 
-# DRY_RUN=1 checks the jars and prints the tag and notes, and stops before changing anything
-[ -n "${CODEBERG_TOKEN:-}" ] || [ "${DRY_RUN:-}" = 1 ] \
-    || fail "The CODEBERG_RELEASE_TOKEN secret is not set, so the release cannot reach Codeberg"
+# DRY_RUN=1 checks the jars and prints the tag and notes, and stops before changing anything.
+# Only a dry run may take the build of another branch.
+if [ "${DRY_RUN:-}" != 1 ]; then
+    [ "$BRANCH" = master ] || fail "Releases are made from master, not $BRANCH"
+    [ -n "${CODEBERG_TOKEN:-}" ] || fail "The CODEBERG_RELEASE_TOKEN secret is not set, so the release cannot reach Codeberg"
+fi
 
 # Prints the response body and fails on any HTTP error
 codeberg() {
@@ -40,7 +44,7 @@ for platform in "${PLATFORMS[@]}"; do
     [ -f "$jar" ] || fail "The build has no $(basename "$jar")"
     props=$(unzip -p "$jar" git.properties) || fail "$jar has no git.properties"
     [ "$(prop git.commit.id)" = "$SHA" ] || fail "$jar was built from $(prop git.commit.id), not $SHA"
-    [ "$(prop git.branch)" = master ] || fail "$jar was built from branch $(prop git.branch)"
+    [ "$(prop git.branch)" = "$BRANCH" ] || fail "$jar was built from branch $(prop git.branch), not $BRANCH"
     # GeyserMC's news targets its own build numbers; releases have always carried none
     [ "$(prop git.build.number)" = -1 ] || fail "$jar has build number $(prop git.build.number)"
 done
