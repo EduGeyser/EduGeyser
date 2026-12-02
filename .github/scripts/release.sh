@@ -89,12 +89,24 @@ for platform in "${PLATFORMS[@]}"; do
         org/cloudburstmc/protocol/bedrock/codec/BedrockCodec) \
         || fail "Cannot find where $jar keeps the protocol library"
     netty_channel="^${networkm}io/github/sendablemetatype/netty/channel"
-    bedrock="^${protocol}org/cloudburstmc/protocol/bedrock"
+    cloudburst="^${protocol}org/cloudburstmc/protocol"
+
+    # What its platform loads the jar by, so a jar under another platform's name fails
+    case $platform in
+        BungeeCord) descriptor='^bungee\.yml$' ;;
+        Fabric) descriptor='^fabric\.mod\.json$' ;;
+        NeoForge) descriptor='^META-INF/neoforge\.mods\.toml$' ;;
+        Spigot) descriptor='^plugin\.yml$' ;;
+        Standalone) descriptor='^org/geysermc/geyser/platform/standalone/GeyserStandaloneBootstrap\.class$' ;;
+        Velocity) descriptor='^velocity-plugin\.json$' ;;
+        ViaProxy) descriptor='^viaproxy\.yml$' ;;
+    esac
 
     # What the jar needs, as regular expressions. NetherNet and NXS must sit in the jar itself next
     # to webrtc-java, because NeoForge loads nested jars in a layer that can't see the mod's own
     # classes.
     in_jar=(
+        "$descriptor"
         '^languages/texts/en_US\.properties$'
         '^mappings/[^/]+\.nbt$'
         "$netty_channel/nethernet/NetherNetServerChannel\.class$"
@@ -108,10 +120,11 @@ for platform in "${PLATFORMS[@]}"; do
         '^org/bouncycastle/cert/X509v3CertificateBuilder\.class$'
         '^org/jose4j/jws/JsonWebSignature\.class$'
         '^org/shredzone/acme4j/Session\.class$'
-        "$bedrock/codec/v[0-9]+/Bedrock_v[0-9]+\.class$"
+        "$cloudburst/common/PacketSignal\.class$"
+        "$cloudburst/bedrock/codec/v[0-9]+/Bedrock_v[0-9]+\.class$"
         # The Education fork's codec and connection modules, which upstream's lack
-        "$bedrock/codec/v[0-9]+/serializer/EducationStartGameSerializer_v[0-9]+\.class$"
-        "$bedrock/util/EducationTokenValidationResult\.class$"
+        "$cloudburst/bedrock/codec/v[0-9]+/serializer/EducationStartGameSerializer_v[0-9]+\.class$"
+        "$cloudburst/bedrock/util/EducationTokenValidationResult\.class$"
     )
     # The proxy platforms take all of Netty from the proxy, and Fabric and NeoForge take its HTTP
     # codec from Minecraft
