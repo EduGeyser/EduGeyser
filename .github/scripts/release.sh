@@ -2,8 +2,8 @@
 # Drafts the release of one master build on GitHub and Codeberg with the same tag, notes and jars.
 # Run by .github/workflows/release.yml when a release is requested. Both stay drafts: edit the
 # notes on GitHub, then the Publish release workflow (.github/scripts/publish-release.sh)
-# publishes both. A rerun keeps a complete draft, edited notes included, and replaces only a
-# draft whose uploads did not finish.
+# publishes both. A rerun keeps a complete GitHub draft, edited notes included, and replaces one
+# whose uploads did not finish. It always renews Codeberg's draft.
 set -euo pipefail
 
 : "${SHA:?}" "${BRANCH:?}" "${JARS:?}" "${GH_TOKEN:?}" "${GITHUB_REPOSITORY:?}" "${CODEBERG_REPO:?}"
@@ -280,12 +280,11 @@ case "$status" in
     404) ;;
     *) fail "Codeberg answered HTTP $status when looking up the release $tag" ;;
 esac
-# A published one means the Publish release workflow stopped between Codeberg and GitHub
+# Codeberg's draft holds nothing of its own, so every run renews it from the jars GitHub's draft
+# has. A published one means the Publish release workflow stopped between Codeberg and GitHub.
 if [ -n "$codeberg_release" ] && [ "$(jq -r '.draft' <<<"$codeberg_release")" = true ]; then
-    if [ -n "$(jq -r '.assets[].name' <<<"$codeberg_release" | missing_assets)" ]; then
-        codeberg DELETE "/releases/$(jq -r '.id' <<<"$codeberg_release")" >/dev/null
-        codeberg_release=""
-    fi
+    codeberg DELETE "/releases/$(jq -r '.id' <<<"$codeberg_release")" >/dev/null
+    codeberg_release=""
 fi
 
 if [ -z "$codeberg_release" ]; then
