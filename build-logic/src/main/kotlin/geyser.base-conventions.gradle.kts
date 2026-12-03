@@ -26,7 +26,11 @@ dependencies {
 }
 
 repositories {
-    // mavenLocal()
+    mavenLocal {
+        content {
+            includeGroup("io.github.xandev641.libdatachannel")
+        }
+    }
 
     mavenCentral()
 
