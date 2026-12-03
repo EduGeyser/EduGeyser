@@ -108,6 +108,8 @@ This branch depends on the companion NetworkM changes and the personal fork of t
 3. Build with JDK 27: `./gradlew build` (on Windows `gradlew build`).
 4. The jars are in `bootstrap/<platform>/build/libs/EduGeyser-<Platform>.jar`. The Fabric and NeoForge jars are in `bootstrap/mod/<platform>/build/libs/`.
 
+During review, `-PlocalNetworkM` uses the companion changes directly. To exercise ordinary Maven resolution, stage NetworkM locally from its top branch with `NETWORK_PUBLISH_VERSION=2.1.0-libdatachannel.1 ./gradlew publishToMavenLocal` after staging the binding. This prerelease coordinate is reserved for these changes.
+
 Two opt-in properties build against checkouts placed next to this one instead of the pinned versions:
 
 - `-PlocalNetworkM` uses the sibling NetworkM checkout for every NetworkM module the build resolves. Set `-PnetworkMDir=/path/to/NetworkM` to use another checkout.
