@@ -95,12 +95,20 @@ The rest of the [wiki](https://edugeyser.org/wiki/) covers the Geyser features E
 | [EduGeyserWebsite](https://github.com/EduGeyser/EduGeyserWebsite) | Source of edugeyser.org |
 | [EduGeyser-Docs](https://codeberg.org/SendableMetatype/EduGeyser-Docs) | Early documentation of Education Edition systems, written while developing EduGeyser. Out of date and does not cover recent changes, but may be updated soon |
 
+## NetherNet engines
+
+The `bedrock.webrtc-engine` setting accepts `AUTO`, `LIBWEBRTC`, or `LIBDATACHANNEL`. The default prefers libwebrtc and uses libdatachannel on hosts where the preferred native cannot load. Setting an engine explicitly requires that provider. Linux musl and FreeBSD use libdatachannel in automatic mode.
+
+This branch depends on the companion NetworkM changes and the personal fork of the JNI binding. For a local macOS ARM64 build, check out the top NetworkM branch in the sibling directory, run `git submodule update --init --recursive` and `native/stage-binding.sh macos-arm64` there, then build EduGeyser with `-PlocalNetworkM -PwebrtcNatives=macos-aarch64 -PdataChannelNatives=macos-arm64`. Use the corresponding classifiers on other hosts. The two classifier properties accept comma-separated lists. An empty list excludes that provider's natives. Without a libdatachannel classifier list, the build uses the binding's architecture-detect bundle.
+
 ## Compiling
 
 1. Clone the repository.
 2. Run `git submodule update --init --recursive` in the repository root. This downloads the submodules the build needs.
 3. Build with JDK 27: `./gradlew build` (on Windows `gradlew build`).
 4. The jars are in `bootstrap/<platform>/build/libs/EduGeyser-<Platform>.jar`. The Fabric and NeoForge jars are in `bootstrap/mod/<platform>/build/libs/`.
+
+During review, `-PlocalNetworkM` uses the companion changes directly. To exercise ordinary Maven resolution, stage NetworkM locally from its top branch with `NETWORK_PUBLISH_VERSION=2.1.0-libdatachannel.1 ./gradlew publishToMavenLocal` after staging the binding. This prerelease coordinate is reserved for these changes.
 
 Two opt-in properties build against checkouts placed next to this one instead of the pinned versions:
 

@@ -25,6 +25,7 @@
 
 package org.geysermc.geyser.configuration;
 
+import io.github.sendablemetatype.netty.channel.nethernet.engine.EngineSelection;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.geysermc.geyser.Constants;
 import org.geysermc.geyser.GeyserImpl;
@@ -268,6 +269,13 @@ public interface GeyserConfig {
         @DefaultNumeric(19132)
         @NumericRange(from = 0, to = 65535)
         int port();
+
+        @Comment("""
+            Native engine for NetherNet connections. AUTO prefers libwebrtc and falls back to libdatachannel
+            when its native library is unavailable. Select LIBWEBRTC or LIBDATACHANNEL to require one engine.""")
+        default EngineSelection webrtcEngine() {
+            return EngineSelection.AUTO;
+        }
 
         @Comment("""
             The NetherNet UDP port, which carries every player's NetherNet traffic. 0 uses "port" above.

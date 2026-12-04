@@ -26,7 +26,12 @@ dependencies {
 }
 
 repositories {
-    // mavenLocal()
+    mavenLocal {
+        content {
+            includeGroup("io.github.xandev641.libdatachannel")
+            includeVersionByRegex("io.github.sendablemetatype.netty", "netty-.*", Regex.escape(libs.versions.networkm.get()))
+        }
+    }
 
     mavenCentral()
 

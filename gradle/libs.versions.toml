@@ -17,8 +17,9 @@ protocol-connection = "e8485f50"
 protocol-common = "e8485f50"
 protocol-codec = "e8485f50"
 # NetworkM releases all its modules under one version
-networkm = "2.0.0"
+networkm = "2.1.0-libdatachannel.1"
 webrtc-java = "1.0.1-sm.1"
+libdatachannel = "0.24.6.0-networkm.1"
 acme4j = "5.1.0"
 bouncycastle = "1.86"
 minecraftauth = "5.0.2"
@@ -66,6 +67,7 @@ runpaperversion = "26.3"
 runvelocityversion = "4.3.0"
 
 [libraries]
+libdatachannel = { group = "io.github.xandev641.libdatachannel", name = "libdatachannel-java", version.ref = "libdatachannel" }
 base-api = { group = "org.geysermc.api", name = "base-api", version.ref = "base-api" }
 cumulus = { group = "org.geysermc.cumulus", name = "cumulus", version.ref = "cumulus" }
 events = { group = "org.geysermc.event", name = "events", version.ref = "events" }

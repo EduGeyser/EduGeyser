@@ -32,6 +32,7 @@ import io.github.sendablemetatype.netty.channel.nethernet.UnreadableRelaysExcept
 import io.github.sendablemetatype.netty.channel.nethernet.config.NetherChannelOption;
 import io.github.sendablemetatype.netty.channel.nethernet.engine.IceEndpoint;
 import io.github.sendablemetatype.netty.channel.nethernet.engine.NetherNetEngine;
+import io.github.sendablemetatype.netty.channel.nethernet.engine.NativeEngines;
 import io.github.sendablemetatype.netty.channel.nethernet.engine.webrtc.WebRtcEngine;
 import io.github.sendablemetatype.netty.channel.nethernet.signaling.NetherNetHttpSignaling;
 import io.github.sendablemetatype.netty.channel.nethernet.signaling.NetherNetXboxRpcSignaling;
@@ -225,7 +226,8 @@ public class NetherNetServer {
     public NetherNetServer(GeyserImpl geyser, EventLoopGroup playerEventLoopGroup,
                            String connectionId, String playfabCustomId, String playfabDeviceId) {
         this(geyser, playerEventLoopGroup, connectionId, playfabCustomId, playfabDeviceId,
-                NetherNetServer::createEngine);
+                threshold -> NativeEngines.create(geyser.config().bedrock().webrtcEngine(),
+                        () -> createEngine(threshold)));
     }
 
     NetherNetServer(GeyserImpl geyser, EventLoopGroup playerEventLoopGroup, String connectionId,
@@ -1079,7 +1081,7 @@ public class NetherNetServer {
      */
     private static NetherNetEngine createEngine(Severity nativeLogThreshold) {
         int factories = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
-        return WebRtcEngine.builder().factories(factories).nativeLogThreshold(nativeLogThreshold).build();
+        return WebRtcEngine.builder().factories(factories).nativeLogThreshold(nativeLogThreshold).buildInitialized();
     }
 
     /**
