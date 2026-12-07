@@ -40,22 +40,54 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      # The consumer PR can be tested before its companion Maven artifacts are published.
+      # Master and release builds must resolve the published dependencies and the full native bundle.
+      - name: Check for the NetworkM review version
+        id: networkm
+        if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/master'
+        run: |
+          if grep -Fxq 'networkm = "2.1.0-libdatachannel.1"' gradle/libs.versions.toml; then
+            echo 'stage=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout the matching NetworkM review source
+        if: steps.networkm.outputs.stage == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: xandev641/NetworkM
+          ref: 8efe58bb25d73d94d1aa1b109f8729fe5ff9ad00
+          path: .ci/networkm
+          submodules: recursive
+          persist-credentials: false
+
       - name: Setup Java
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           # 25 for the core tests on the Java version EduGeyser targets; 27, the last, runs Gradle
           java-version: |
+            17
             25
             27
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: Stage NetworkM and the Linux review native in Maven Local
+        if: steps.networkm.outputs.stage == 'true'
+        working-directory: .ci/networkm
+        env:
+          NETWORK_PUBLISH_VERSION: 2.1.0-libdatachannel.1
+        run: |
+          JAVA_HOME="$JAVA_HOME_17_X64" native/stage-binding.sh linux-glibc-x86_64
+          ./gradlew publishToMavenLocal
+          echo 'Review build: the libdatachannel native is packaged for Linux glibc x86-64.' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Build
         # Strict versions make indra run the core tests on Java 25 as well
         run: >-
           ./gradlew build
+          ${{ steps.networkm.outputs.stage == 'true' && '-PdataChannelNatives=linux-glibc-x86_64' || '' }}
           -PstrictMultireleaseVersions=true
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_X64
 
