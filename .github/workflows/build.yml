@@ -6,7 +6,7 @@ on:
   push:
     branches: ['**']
   pull_request:
-    paths-ignore: &unbuilt
+    paths-ignore:
       - '.editorconfig'
       - '.gitignore'
       - '.idea/**'
@@ -27,7 +27,9 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+  # Preserve every commit's build; releases are driven by successful default-branch runs.
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
