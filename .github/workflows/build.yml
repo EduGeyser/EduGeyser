@@ -46,7 +46,7 @@ jobs:
         id: networkm
         if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/master'
         run: |
-          if grep -Fxq 'networkm = "2.1.0-libdatachannel.1"' gradle/libs.versions.toml; then
+          if grep -Fxq 'networkm = "2.1.0-libdatachannel.2"' gradle/libs.versions.toml; then
             echo 'stage=true' >> "$GITHUB_OUTPUT"
           fi
 
@@ -55,7 +55,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: xandev641/NetworkM
-          ref: 0089562c95c294eb5fd05fd80e0ea7d92fab03cb
+          ref: ffe4eb279270800d5d8cc9dcf784d96bc7804dea
           path: .ci/networkm
           submodules: recursive
           persist-credentials: false
@@ -77,7 +77,7 @@ jobs:
         if: steps.networkm.outputs.stage == 'true'
         working-directory: .ci/networkm
         env:
-          NETWORK_PUBLISH_VERSION: 2.1.0-libdatachannel.1
+          NETWORK_PUBLISH_VERSION: 2.1.0-libdatachannel.2
         run: |
           JAVA_HOME="$JAVA_HOME_17_X64" native/stage-binding.sh linux-glibc-x86_64
           ./gradlew publishToMavenLocal
