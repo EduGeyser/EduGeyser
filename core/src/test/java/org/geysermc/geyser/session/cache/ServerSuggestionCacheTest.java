@@ -130,6 +130,20 @@ public class ServerSuggestionCacheTest {
     }
 
     @Test
+    void usesTheLongestMatchingRequestPrefixForArgumentLimit() {
+        cache.setRequests(Set.of("/home ", "/home set "), () -> resends++);
+
+        String text = "/home set ";
+        for (String next : List.of("one", "two", "three", "four", "five", "six")) {
+            cache.handleResponse(transactionOf(text), new String[] {next});
+            text += next + " ";
+        }
+
+        assertTrue(sentTexts().contains("/home set one two three four five "));
+        assertFalse(sentTexts().contains(text));
+    }
+
+    @Test
     void aliasesShareTheSecondLevel() {
         cache.setRequests(Set.of("/clan ", "/guild "), () -> resends++);
         cache.handleResponse(transactionOf("/clan "), new String[] {"invite"});

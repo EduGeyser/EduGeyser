@@ -137,12 +137,18 @@ public final class ServerSuggestionCache {
      * @return 1 for the first argument of a command, 2 for the one after it...
      */
     private int argument(String text) {
+        // Requests can overlap, e.g. "/home " and "/home set ". Count from the most specific
+        // prefix so a nested argument tree gets its own full MAX_ARGUMENTS allowance.
+        String longestRequest = null;
         for (String request : requests) {
-            if (text.startsWith(request)) {
-                return 1 + (int) text.substring(request.length()).chars().filter(c -> c == ' ').count();
+            if (text.startsWith(request) && (longestRequest == null || request.length() > longestRequest.length())) {
+                longestRequest = request;
             }
         }
-        return MAX_ARGUMENTS;
+        if (longestRequest == null) {
+            return MAX_ARGUMENTS;
+        }
+        return 1 + (int) text.substring(longestRequest.length()).chars().filter(c -> c == ' ').count();
     }
 
     /**
