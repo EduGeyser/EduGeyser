@@ -41,6 +41,7 @@ import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.packet.LevelEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.geysermc.geyser.GeyserImpl;
+import org.geysermc.geyser.api.block.custom.CustomBlockBreakProgress;
 import org.geysermc.geyser.api.block.custom.CustomBlockState;
 import org.geysermc.geyser.entity.type.Entity;
 import org.geysermc.geyser.entity.type.ItemFrameEntity;
@@ -53,6 +54,7 @@ import org.geysermc.geyser.level.block.type.LecternBlock;
 import org.geysermc.geyser.level.physics.Direction;
 import org.geysermc.geyser.registry.BlockRegistries;
 import org.geysermc.geyser.registry.Registries;
+import org.geysermc.geyser.registry.populator.CustomBlockRegistryPopulator;
 import org.geysermc.geyser.registry.type.ItemMapping;
 import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.translator.item.CustomItemTranslator;
@@ -68,6 +70,7 @@ import org.geysermc.mcprotocollib.protocol.data.game.item.component.DataComponen
 import org.geysermc.mcprotocollib.protocol.data.game.item.component.ToolData;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundAttackPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundPlayerActionPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundSwingPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemOnPacket;
 
 import java.time.Duration;
@@ -112,6 +115,20 @@ public class BlockBreakHandler {
      * The current block breaking progress
      */
     protected float currentProgress = 0.0F;
+
+    /**
+     * Session tick on which custom-block progress was last accumulated.
+     * PlayerAuthInput packets can arrive more than once per Java game tick;
+     * counting every packet made Bedrock finish while Java observers were
+     * still around crack stage 3-4.
+     */
+    private int lastProgressSessionTick = -1;
+
+    /** Whether the active custom-block provider requires one Java swing per tick. */
+    private boolean continuousSwing = false;
+
+    /** Whether progress for the active block is supplied by a server-authoritative provider. */
+    private boolean authoritativeBreakProgress = false;
 
     /**
      * The last known face of the block the client was breaking.
@@ -324,7 +341,12 @@ public class BlockBreakHandler {
         }
 
         // % block breaking progress in this tick
-        float breakProgress = calculateBreakProgress(state, position, item);
+        CustomBlockBreakProgress suppliedProgress = resolveBreakProgress(state, position);
+        this.authoritativeBreakProgress = suppliedProgress != null;
+        this.continuousSwing = suppliedProgress != null && suppliedProgress.continuousSwing();
+        float breakProgress = suppliedProgress != null
+                ? suppliedProgress.progressPerTick()
+                : calculateBreakProgress(state, position, item);
 
         // insta-breaking should be treated differently; don't send STOP_BREAK for these
         if (session.isInstabuild() || breakProgress >= 1.0F) {
@@ -339,7 +361,7 @@ public class BlockBreakHandler {
             SkullCache.Skull skull = session.getSkullCache().getSkulls().get(position);
 
             this.serverSideBlockBreaking = false;
-            if (BlockRegistries.NON_VANILLA_BLOCK_IDS.get().get(state.javaId()) || blockStateOverride != null ||
+            if (authoritativeBreakProgress || BlockRegistries.NON_VANILLA_BLOCK_IDS.get().get(state.javaId()) || blockStateOverride != null ||
                 customItem != null || session.getItemMappings().getNonVanillaCustomItemIds().contains(item.getJavaId()) || (skull != null && skull.getBlockDefinition() != null)) {
                 this.serverSideBlockBreaking = true;
             }
@@ -347,7 +369,7 @@ public class BlockBreakHandler {
             LevelEventPacket startBreak = new LevelEventPacket();
             startBreak.setType(LevelEvent.BLOCK_START_BREAK);
             startBreak.setPosition(position.toFloat());
-            startBreak.setData((int) (65535 / BlockUtils.reciprocal(breakProgress)));
+            startBreak.setData(bedrockBreakSpeed(breakProgress));
             session.sendUpstreamPacket(startBreak);
 
             BlockUtils.spawnBlockBreakParticles(session, blockFace, position, state);
@@ -356,9 +378,10 @@ public class BlockBreakHandler {
             this.currentBlockPos = position;
             this.currentBlockState = state;
             this.currentItemStack = item;
-            // The Java client calls MultiPlayerGameMode#startDestroyBlock which would set this to zero,
-            // but also #continueDestroyBlock in the same tick to advance the break progress.
-            this.currentProgress = breakProgress;
+            // Server-authoritative providers start after START_DIGGING reaches the
+            // Java server. Vanilla handling includes the first local tick immediately.
+            this.currentProgress = authoritativeBreakProgress ? 0.0F : breakProgress;
+            this.lastProgressSessionTick = session.getTicks();
 
             session.sendDownstreamGamePacket(new ServerboundPlayerActionPacket(PlayerAction.START_DIGGING, position,
                 blockFace.mcpl(), session.getWorldCache().nextPredictionSequence()));
@@ -373,10 +396,24 @@ public class BlockBreakHandler {
         if (currentBlockState != null && Objects.equals(position, currentBlockPos) && sameItemStack()) {
             this.currentBlockFace = blockFace;
 
-            final float newProgress = calculateBreakProgress(state, position, session.getPlayerInventory().getItemInHand());
-            this.currentProgress = this.currentProgress + newProgress;
-            double totalBreakTime = BlockUtils.reciprocal(newProgress);
-
+            CustomBlockBreakProgress suppliedProgress = resolveBreakProgress(state, position);
+            this.authoritativeBreakProgress = suppliedProgress != null;
+            this.continuousSwing = suppliedProgress != null && suppliedProgress.continuousSwing();
+            final float newProgress = suppliedProgress != null
+                    ? suppliedProgress.progressPerTick()
+                    : calculateBreakProgress(state, position, session.getPlayerInventory().getItemInHand());
+            int sessionTick = session.getTicks();
+            int elapsedTicks = lastProgressSessionTick < 0 ? 0 : sessionTick - lastProgressSessionTick;
+            if (elapsedTicks > 0) {
+                if (continuousSwing) {
+                    session.sendDownstreamGamePacket(new ServerboundSwingPacket(Hand.MAIN_HAND));
+                }
+                // Progress providers and Geyser advance once per Java game tick.
+                // Capping protects against a stale handler after
+                // a long pause without creating a sudden instant break.
+                this.currentProgress += newProgress * Math.min(elapsedTicks, 5);
+                this.lastProgressSessionTick = sessionTick;
+            }
             if (sendParticles || (serverSideBlockBreaking && currentProgress % 4 == 0)) {
                 BlockUtils.spawnBlockBreakParticles(session, blockFace, position, state);
             }
@@ -397,7 +434,7 @@ public class BlockBreakHandler {
             LevelEventPacket updateBreak = new LevelEventPacket();
             updateBreak.setType(LevelEvent.BLOCK_UPDATE_BREAK);
             updateBreak.setPosition(position.toFloat());
-            updateBreak.setData((int) (65535 / totalBreakTime));
+            updateBreak.setData(bedrockBreakSpeed(newProgress));
             session.sendUpstreamPacket(updateBreak);
         } else {
             // Don't store last mined position; we don't want to ignore any actions now that we switched!
@@ -565,7 +602,10 @@ public class BlockBreakHandler {
 
     protected boolean mayBreak(float progress, boolean bedrockDestroyed) {
         // We're tolerant here to account for e.g. obsidian breaking speeds not matching 1:1 :(
-        return (serverSideBlockBreaking && progress >= 1.0F) || (bedrockDestroyed && progress >= 0.65F);
+        if (serverSideBlockBreaking) {
+            return progress >= 1.0F;
+        }
+        return bedrockDestroyed && progress >= 0.65F;
     }
 
     protected void destroyBlock(BlockState state, Vector3i vector, Direction direction, boolean instamine) {
@@ -585,6 +625,22 @@ public class BlockBreakHandler {
 
     protected float calculateBreakProgress(BlockState state, Vector3i vector, GeyserItemStack stack) {
         return BlockUtils.getBlockMiningProgressPerTick(session, state.block(), stack);
+    }
+
+    private @Nullable CustomBlockBreakProgress resolveBreakProgress(BlockState state, Vector3i position) {
+        if (BlockRegistries.CUSTOM_BLOCK_STATE_OVERRIDES.get(state.javaId()) == null
+                && !BlockRegistries.NON_VANILLA_BLOCK_IDS.get().get(state.javaId())) {
+            return null;
+        }
+        return CustomBlockRegistryPopulator.resolveBreakProgress(
+                session, position.getX(), position.getY(), position.getZ());
+    }
+
+    private static int bedrockBreakSpeed(float progressPerTick) {
+        if (!Float.isFinite(progressPerTick) || progressPerTick <= 0.0f) {
+            return 1;
+        }
+        return Math.clamp(Math.round(65535.0f * progressPerTick), 1, 65535);
     }
 
     /**
@@ -640,6 +696,9 @@ public class BlockBreakHandler {
         this.currentBlockState = null;
         this.currentBlockFace = null;
         this.currentProgress = 0.0F;
+        this.lastProgressSessionTick = -1;
+        this.continuousSwing = false;
+        this.authoritativeBreakProgress = false;
         this.currentItemStack = null;
         this.updatedServerBlockStateId = null;
     }
@@ -651,6 +710,16 @@ public class BlockBreakHandler {
         clearCurrentVariables();
         this.lastMinedPosition = null;
         this.destructionStageCache.invalidateAll();
+    }
+
+    /** Clears a remote Java destruction overlay when the block at its position changes. */
+    public boolean clearDestructionAt(Vector3i position) {
+        if (destructionStageCache.getIfPresent(position) == null) {
+            return false;
+        }
+        destructionStageCache.invalidate(position);
+        BlockUtils.sendBedrockStopBlockBreak(session, position.toFloat());
+        return true;
     }
 
     public record DestructionProgress(long tick, BlockBreakStage stage, double displayedProgress, int rate) {
