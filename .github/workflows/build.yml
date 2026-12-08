@@ -55,7 +55,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: xandev641/NetworkM
-          ref: ffe4eb279270800d5d8cc9dcf784d96bc7804dea
+          ref: f1490b19b4291c927f7aabc8f6908fe8fad8d348
           path: .ci/networkm
           submodules: recursive
           persist-credentials: false
