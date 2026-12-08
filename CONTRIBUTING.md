@@ -9,9 +9,9 @@ Thank you for considering a contribution! EduGeyser welcomes pull requests from 
 
 ## AI-generated pull requests
 
-EduGeyser accepts AI-generated pull requests. If you use AI to prepare a contribution, we recommend using a capable coding model. Disclose the model and harness (the tool or environment used to run it) in your pull request description.
+EduGeyser accepts AI-generated pull requests. We recommend using a capable coding model for AI-assisted contributions. If AI is used, the pull request description must disclose the model and harness (the tool or environment used to run it).
 
-AI tools may run tests and respond to pull request comments. Before submitting, the author must review and understand the changes and verify the results of the relevant tests. The author is responsible for any replies posted on their behalf.
+AI tools may prepare, review, and test changes and respond to pull request comments. The author remains responsible for the pull request and any replies posted on their behalf.
 
 ## Code style
 
