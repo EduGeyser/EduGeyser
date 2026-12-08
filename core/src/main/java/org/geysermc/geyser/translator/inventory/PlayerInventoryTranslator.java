@@ -309,7 +309,9 @@ public class PlayerInventoryTranslator extends InventoryTranslator<PlayerInvento
                         if (playerInv.getCursor().isEmpty()) {
                             // Bypass the normal cursor stack limit, but never copy more than the source contains.
                             playerInv.setCursor(sourceItem.copy(transferAmount), session);
-                            sourceItem.sub(transferAmount);
+                            if (transferAmount > 0) {
+                                sourceItem.sub(transferAmount);
+                            }
                         } else if (!InventoryUtils.canStack(sourceItem, playerInv.getCursor())) {
                             return rejectRequest(request);
                         } else {

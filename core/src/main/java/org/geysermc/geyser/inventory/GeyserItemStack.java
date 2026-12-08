@@ -87,12 +87,18 @@ public class GeyserItemStack {
 
         @Override
         public int add(int add) {
+            if (add <= 0) {
+                return 0;
+            }
             dropChange();
             return 0;
         }
 
         @Override
         public int sub(int sub) {
+            if (sub <= 0) {
+                return 0;
+            }
             dropChange();
             return 0;
         }
