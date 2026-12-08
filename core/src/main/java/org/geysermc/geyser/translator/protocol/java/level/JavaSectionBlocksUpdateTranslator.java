@@ -30,7 +30,6 @@ import org.cloudburstmc.protocol.bedrock.data.BlockChangeEntry.MessageType;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.UpdateSubChunkBlocksPacket;
 import org.geysermc.geyser.entity.type.ItemFrameEntity;
-import org.geysermc.geyser.level.block.Blocks;
 import org.geysermc.geyser.level.block.type.Block;
 import org.geysermc.geyser.level.block.type.BlockState;
 import org.geysermc.geyser.registry.BlockRegistries;
@@ -89,7 +88,7 @@ public class JavaSectionBlocksUpdateTranslator extends PacketTranslator<Clientbo
             }
 
             BlockState blockState = BlockState.of(entry.getBlock());
-            if (blockState.is(Blocks.AIR)) {
+            if (blockState.isAir()) {
                 ItemFrameEntity itemFrameEntity = ItemFrameEntity.getItemFrameEntity(session, entry.getPosition());
                 if (itemFrameEntity != null) { // Item frame is still present and no block overrides that; refresh it
                     itemFrameEntity.updateBlock(blockState, true);

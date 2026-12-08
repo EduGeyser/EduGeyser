@@ -147,7 +147,7 @@ public class ChunkUtils {
         // Checks for item frames so they aren't tripped up and removed
         ItemFrameEntity itemFrameEntity = ItemFrameEntity.getItemFrameEntity(session, position);
         if (itemFrameEntity != null) {
-            if (blockState.is(Blocks.AIR)) { // Item frame is still present and no block overrides that; refresh it
+            if (blockState.isAir()) { // Item frame is still present and no block overrides that; refresh it
                 // Pass the new state: the chunk cache is only updated after this call, so the
                 // frame's own world lookup would still see the block that was just broken
                 itemFrameEntity.updateBlock(blockState, true);

@@ -86,13 +86,15 @@ public class GeyserItemStack {
         }
 
         @Override
-        public void add(int add) {
+        public int add(int add) {
             dropChange();
+            return 0;
         }
 
         @Override
-        public void sub(int sub) {
+        public int sub(int sub) {
             dropChange();
+            return 0;
         }
 
         @Override
@@ -210,7 +212,7 @@ public class GeyserItemStack {
     }
 
     public int maxStackSize() {
-        return getComponentElseGet(DataComponentTypes.MAX_STACK_SIZE, asItem()::defaultMaxStackSize);
+        return Math.max(1, getComponentElseGet(DataComponentTypes.MAX_STACK_SIZE, asItem()::defaultMaxStackSize));
     }
 
     public boolean is(Item item) {
@@ -326,13 +328,13 @@ public class GeyserItemStack {
     }
 
     public int add(int add) {
-        add = Math.min(add, remainingSpace());
+        add = Math.max(0, Math.min(add, remainingSpace()));
         amount += add;
         return add;
     }
 
     public int sub(int sub) {
-        sub = Math.min(sub, amount);
+        sub = Math.max(0, Math.min(sub, amount));
         amount -= sub;
         return sub;
     }

@@ -75,6 +75,25 @@ public class ResourcePackLoaderTest {
         assertEquals("JAGcSXcXwcODc1YS70GzeWAUKEO172UA", pack.contentKey());
     }
 
+    @Test
+    public void testManifestFileMatching() {
+        assertTrue(ResourcePackLoader.isManifestFile("manifest.json"));
+        assertTrue(ResourcePackLoader.isManifestFile("pack_manifest.json"));
+        assertTrue(ResourcePackLoader.isManifestFile("folder/manifest.json"));
+        assertTrue(ResourcePackLoader.isManifestFile("folder/pack_manifest.json"));
+        assertFalse(ResourcePackLoader.isManifestFile("metadata_manifest.json"));
+        assertFalse(ResourcePackLoader.isManifestFile("manifest.json.bak"));
+    }
+
+    @Test
+    public void testManifestPriority() {
+        assertEquals(0, ResourcePackLoader.manifestPriority("manifest.json"));
+        assertEquals(1, ResourcePackLoader.manifestPriority("pack_manifest.json"));
+        assertTrue(ResourcePackLoader.manifestPriority("manifest.json") < ResourcePackLoader.manifestPriority("pack/manifest.json"));
+        assertTrue(ResourcePackLoader.manifestPriority("pack/manifest.json") < ResourcePackLoader.manifestPriority("pack/sub/manifest.json"));
+        assertEquals(Integer.MAX_VALUE, ResourcePackLoader.manifestPriority("metadata_manifest.json"));
+    }
+
     private Path getResource(String name) throws URISyntaxException {
         URL url = Objects.requireNonNull(getClass().getClassLoader().getResource(name), "No resource for name: " + name);
         return Path.of(url.toURI());

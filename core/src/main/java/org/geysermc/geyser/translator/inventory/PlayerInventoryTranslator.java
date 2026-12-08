@@ -298,11 +298,16 @@ public class PlayerInventoryTranslator extends InventoryTranslator<PlayerInvento
                         FakeHeadProvider.restoreOriginalSkin(session, session.getPlayerEntity());
                     }
 
-                    int transferAmount = transferAction.getCount();
+                    int requestedAmount = transferAction.getCount();
+                    if (requestedAmount <= 0) {
+                        return rejectRequest(request);
+                    }
+                    int transferAmount = requestedAmount;
                     if (isCursor(transferAction.getDestination())) {
                         GeyserItemStack sourceItem = inventory.getItem(sourceSlot);
+                        transferAmount = Math.min(transferAmount, Math.min(sourceItem.getAmount(), sourceItem.maxStackSize()));
                         if (playerInv.getCursor().isEmpty()) {
-                            // Bypass stack limit for empty cursor
+                            // Bypass the normal cursor stack limit, but never copy more than the source contains.
                             playerInv.setCursor(sourceItem.copy(transferAmount), session);
                             sourceItem.sub(transferAmount);
                         } else if (!InventoryUtils.canStack(sourceItem, playerInv.getCursor())) {
@@ -312,13 +317,12 @@ public class PlayerInventoryTranslator extends InventoryTranslator<PlayerInvento
                             sourceItem.sub(transferAmount);
                         }
 
-                        // Don't add to affectedSlots if nothing changed.
-                        // Prevents sendCreativeAction from adjusting stack size.
                         if (transferAmount > 0) {
                             affectedSlots.add(sourceSlot);
                         }
                     } else if (isCursor(transferAction.getSource())) {
                         GeyserItemStack sourceItem = playerInv.getCursor();
+                        transferAmount = Math.min(transferAmount, Math.min(sourceItem.getAmount(), sourceItem.maxStackSize()));
                         if (inventory.getItem(destSlot).isEmpty()) {
                             inventory.setItem(destSlot, sourceItem.copy(0), session);
                         } else if (!InventoryUtils.canStack(sourceItem, inventory.getItem(destSlot))) {
@@ -332,6 +336,7 @@ public class PlayerInventoryTranslator extends InventoryTranslator<PlayerInvento
                         }
                     } else {
                         GeyserItemStack sourceItem = inventory.getItem(sourceSlot);
+                        transferAmount = Math.min(transferAmount, Math.min(sourceItem.getAmount(), sourceItem.maxStackSize()));
                         if (inventory.getItem(destSlot).isEmpty()) {
                             inventory.setItem(destSlot, sourceItem.copy(0), session);
                         } else if (!InventoryUtils.canStack(sourceItem, inventory.getItem(destSlot))) {
@@ -346,8 +351,8 @@ public class PlayerInventoryTranslator extends InventoryTranslator<PlayerInvento
                         }
                     }
 
-                    if (transferAction.getCount() != transferAmount) {
-                        this.refreshPending = true; // Fixes visual bug with cursor
+                    if (requestedAmount != transferAmount) {
+                        this.refreshPending = true; // Fixes visual bug with cursor and rejects stale or oversized transfers
                         break actionLoop; // Inventory is not what client expects right now
                     }
                 }
@@ -518,7 +523,11 @@ public class PlayerInventoryTranslator extends InventoryTranslator<PlayerInvento
                         return rejectRequest(request);
                     }
 
-                    int transferAmount = Math.min(transferAction.getCount(), javaCreativeItem.maxStackSize());
+                    int requestedAmount = transferAction.getCount();
+                    if (requestedAmount <= 0) {
+                        return rejectRequest(request);
+                    }
+                    int transferAmount = Math.min(requestedAmount, javaCreativeItem.maxStackSize());
                     if (isCursor(transferAction.getDestination())) {
                         if (session.getPlayerInventory().getCursor().isEmpty()) {
                             GeyserItemStack newItemStack = javaCreativeItem.copy(transferAmount);
@@ -526,6 +535,9 @@ public class PlayerInventoryTranslator extends InventoryTranslator<PlayerInvento
                             session.getPlayerInventory().setCursor(newItemStack, session);
                             bundle = newItemStack.getBundleData() != null;
                         } else {
+                            if (!InventoryUtils.canStack(session.getPlayerInventory().getCursor(), javaCreativeItem)) {
+                                return rejectRequest(request);
+                            }
                             transferAmount = session.getPlayerInventory().getCursor().add(transferAmount);
                         }
                         //cursor is always included in response
@@ -537,6 +549,9 @@ public class PlayerInventoryTranslator extends InventoryTranslator<PlayerInvento
                             inventory.setItem(destSlot, newItemStack, session);
                             bundle = newItemStack.getBundleData() != null;
                         } else {
+                            if (!InventoryUtils.canStack(inventory.getItem(destSlot), javaCreativeItem)) {
+                                return rejectRequest(request);
+                            }
                             // If the player is shift clicking an item with a stack size greater than java edition,
                             // emulate the action ourselves instead.
                             if (firstTransfer && inventory.getItem(destSlot).remainingSpace() < transferAmount) {
@@ -552,8 +567,9 @@ public class PlayerInventoryTranslator extends InventoryTranslator<PlayerInvento
                     }
 
                     firstTransfer = false;
-                    if (transferAmount != transferAction.getCount()) {
+                    if (transferAmount != requestedAmount) {
                         this.refreshPending = true;
+                        break actionLoop;
                     }
                     break;
                 }
@@ -564,7 +580,7 @@ public class PlayerInventoryTranslator extends InventoryTranslator<PlayerInvento
                     }
 
                     DropAction dropAction = (DropAction) action;
-                    if (dropAction.getSource().getContainerName().getContainer() != ContainerSlotType.CREATED_OUTPUT || dropAction.getSource().getSlot() != 50) {
+                    if (dropAction.getCount() <= 0 || dropAction.getSource().getContainerName().getContainer() != ContainerSlotType.CREATED_OUTPUT || dropAction.getSource().getSlot() != 50) {
                         return rejectRequest(request);
                     }
 

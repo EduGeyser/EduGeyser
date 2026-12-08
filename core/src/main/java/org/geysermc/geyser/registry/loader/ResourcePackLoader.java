@@ -27,6 +27,7 @@ package org.geysermc.geyser.registry.loader;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.google.gson.JsonParseException;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.geysermc.geyser.GeyserImpl;
@@ -54,7 +55,6 @@ import org.geysermc.geyser.util.WebUtils;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.IllegalStateException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -70,6 +70,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -224,6 +225,7 @@ public class ResourcePackLoader implements RegistryLoader<Path, Map<UUID, Resour
 
     private static ResourcePackManifest readManifest(Path path, String packLocation) throws IllegalArgumentException {
         AtomicReference<GeyserResourcePackManifest> manifestReference = new AtomicReference<>();
+        AtomicInteger manifestPriority = new AtomicInteger(Integer.MAX_VALUE);
 
         try (ZipFile zip = new ZipFile(path.toFile());
              Stream<? extends ZipEntry> stream = zip.stream()) {
@@ -235,17 +237,16 @@ public class ResourcePackLoader implements RegistryLoader<Path, Map<UUID, Resour
                             + ", " + name.length() + " characters long). This will cause problems on some Bedrock platforms." +
                             " Please rename it to be shorter, or reduce the amount of folders needed to get to the file.");
                 }
-                if (name.endsWith("manifest.json") || name.endsWith("pack_manifest.json")) {
+                int priority = manifestPriority(name);
+                if (!x.isDirectory() && priority < manifestPriority.get()) {
                     try {
                         GeyserResourcePackManifest manifest = FileUtils.loadJson(zip.getInputStream(x), GeyserResourcePackManifest.class);
-                        if (manifest.header().uuid() != null && manifestReference.get() == null) {
-                            // If manifestReference is non-null, a valid manifest has already been found.
+                        if (manifest != null && manifest.header() != null && manifest.header().uuid() != null) {
                             manifestReference.set(manifest);
+                            manifestPriority.set(priority);
                         }
-                    } catch (IOException e) {
-                        e.printStackTrace();
-                    } catch (IllegalStateException e) {
-                        // Thrown by GSON, might be from reading a metadata file as JSON
+                    } catch (IOException | IllegalStateException | JsonParseException e) {
+                        // A malformed or unrelated metadata file is not a valid resource pack manifest.
                     }
                 }
             });
@@ -259,6 +260,23 @@ public class ResourcePackLoader implements RegistryLoader<Path, Map<UUID, Resour
         } catch (Exception e) {
             throw new IllegalArgumentException(GeyserLocale.getLocaleStringLog("geyser.resource_pack.broken", packLocation), e);
         }
+    }
+
+    static boolean isManifestFile(String name) {
+        return name.equals("manifest.json") || name.equals("pack_manifest.json")
+            || name.endsWith("/manifest.json") || name.endsWith("/pack_manifest.json");
+    }
+
+    static int manifestPriority(String name) {
+        if (!isManifestFile(name)) {
+            return Integer.MAX_VALUE;
+        }
+        int depth = (int) name.chars().filter(character -> character == '/').count();
+        String fileName = name.substring(name.lastIndexOf('/') + 1);
+        if (depth == 0) {
+            return fileName.equals("manifest.json") ? 0 : 1;
+        }
+        return 2 + depth * 2 + (fileName.equals("manifest.json") ? 0 : 1);
     }
 
     private void loadRemotePacks(GeyserDefineResourcePacksEventImpl event) {
@@ -329,7 +347,7 @@ public class ResourcePackLoader implements RegistryLoader<Path, Map<UUID, Resour
 
             try {
                 try (ZipFile zip = new ZipFile(path.toFile())) {
-                    if (zip.stream().noneMatch(x -> x.getName().contains("manifest.json"))) {
+                    if (zip.stream().noneMatch(x -> isManifestFile(x.getName()))) {
                         throw new IllegalArgumentException("The pack at the url " + url + " does not contain a manifest file!");
                     }
 
