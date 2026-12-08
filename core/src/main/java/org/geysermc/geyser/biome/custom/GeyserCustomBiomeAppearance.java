@@ -51,7 +51,7 @@ public final class GeyserCustomBiomeAppearance implements CustomBiomeAppearance 
     private final @Nullable Color dryFoliageColor;
     private final @Nullable CustomBiomePrecipitation precipitation;
 
-    private GeyserCustomBiomeAppearance(Builder builder) {
+    private GeyserCustomBiomeAppearance(GeyserCustomBiomeAppearanceBuilder builder) {
         this.skyColor = rgb(builder.skyColor);
         this.fogColor = rgb(builder.fogColor);
         this.waterSurfaceColor = rgb(builder.waterSurfaceColor);
@@ -77,7 +77,7 @@ public final class GeyserCustomBiomeAppearance implements CustomBiomeAppearance 
      * @return the appearance, or null when the biome sets none of the values
      */
     public static @Nullable CustomBiomeAppearance fromJavaBiome(NbtMap data) {
-        Builder builder = new Builder();
+        GeyserCustomBiomeAppearanceBuilder builder = new GeyserCustomBiomeAppearanceBuilder();
         NbtMap effects = data.getCompound("effects");
         builder.waterSurfaceColor = color(effects.get("water_color"));
         builder.grassColor = color(effects.get("grass_color"));
@@ -175,7 +175,7 @@ public final class GeyserCustomBiomeAppearance implements CustomBiomeAppearance 
         return precipitation;
     }
 
-    public static class Builder implements CustomBiomeAppearance.Builder {
+    public static class GeyserCustomBiomeAppearanceBuilder implements CustomBiomeAppearance.Builder {
         private @Nullable Color skyColor;
         private @Nullable Color fogColor;
         private @Nullable Color waterSurfaceColor;
@@ -196,25 +196,25 @@ public final class GeyserCustomBiomeAppearance implements CustomBiomeAppearance 
         }
 
         @Override
-        public Builder skyColor(Color skyColor) {
+        public GeyserCustomBiomeAppearanceBuilder skyColor(Color skyColor) {
             this.skyColor = Objects.requireNonNull(skyColor, "skyColor may not be null");
             return this;
         }
 
         @Override
-        public Builder fogColor(Color fogColor) {
+        public GeyserCustomBiomeAppearanceBuilder fogColor(Color fogColor) {
             this.fogColor = Objects.requireNonNull(fogColor, "fogColor may not be null");
             return this;
         }
 
         @Override
-        public Builder waterSurfaceColor(Color waterSurfaceColor) {
+        public GeyserCustomBiomeAppearanceBuilder waterSurfaceColor(Color waterSurfaceColor) {
             this.waterSurfaceColor = Objects.requireNonNull(waterSurfaceColor, "waterSurfaceColor may not be null");
             return this;
         }
 
         @Override
-        public Builder waterSurfaceOpacity(float waterSurfaceOpacity) {
+        public GeyserCustomBiomeAppearanceBuilder waterSurfaceOpacity(float waterSurfaceOpacity) {
             if (!Float.isFinite(waterSurfaceOpacity) || waterSurfaceOpacity < 0.0F || waterSurfaceOpacity > 1.0F) {
                 throw new IllegalArgumentException(
                     "Water surface opacity must be between 0.0 and 1.0, got " + waterSurfaceOpacity);
@@ -224,13 +224,13 @@ public final class GeyserCustomBiomeAppearance implements CustomBiomeAppearance 
         }
 
         @Override
-        public Builder waterFogColor(Color waterFogColor) {
+        public GeyserCustomBiomeAppearanceBuilder waterFogColor(Color waterFogColor) {
             this.waterFogColor = Objects.requireNonNull(waterFogColor, "waterFogColor may not be null");
             return this;
         }
 
         @Override
-        public Builder waterFogEndDistance(float waterFogEndDistance) {
+        public GeyserCustomBiomeAppearanceBuilder waterFogEndDistance(float waterFogEndDistance) {
             if (!Float.isFinite(waterFogEndDistance) || waterFogEndDistance < 0.0F) {
                 throw new IllegalArgumentException(
                     "Water fog end distance must be finite and non-negative, got " + waterFogEndDistance);
@@ -240,25 +240,25 @@ public final class GeyserCustomBiomeAppearance implements CustomBiomeAppearance 
         }
 
         @Override
-        public Builder grassColor(Color grassColor) {
+        public GeyserCustomBiomeAppearanceBuilder grassColor(Color grassColor) {
             this.grassColor = Objects.requireNonNull(grassColor, "grassColor may not be null");
             return this;
         }
 
         @Override
-        public Builder foliageColor(Color foliageColor) {
+        public GeyserCustomBiomeAppearanceBuilder foliageColor(Color foliageColor) {
             this.foliageColor = Objects.requireNonNull(foliageColor, "foliageColor may not be null");
             return this;
         }
 
         @Override
-        public Builder dryFoliageColor(Color dryFoliageColor) {
+        public GeyserCustomBiomeAppearanceBuilder dryFoliageColor(Color dryFoliageColor) {
             this.dryFoliageColor = Objects.requireNonNull(dryFoliageColor, "dryFoliageColor may not be null");
             return this;
         }
 
         @Override
-        public Builder precipitation(CustomBiomePrecipitation precipitation) {
+        public GeyserCustomBiomeAppearanceBuilder precipitation(CustomBiomePrecipitation precipitation) {
             Objects.requireNonNull(precipitation, "precipitation may not be null");
             if (!(precipitation instanceof GeyserCustomBiomePrecipitation)) {
                 throw new IllegalArgumentException("The precipitation was not created with CustomBiomePrecipitation.of()");
