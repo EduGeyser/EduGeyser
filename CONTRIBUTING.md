@@ -1,4 +1,4 @@
-Thank you for considering a contribution! Generally, Geyser welcomes PRs from everyone. There are some guidelines about what features should go where:
+Thank you for considering a contribution! EduGeyser welcomes pull requests from everyone. There are some guidelines about what features should go where:
 
 
 *Pull requests that may not get accepted:* Niche features that apply to a specific group, for example, integration with a specific plugin. For now, please create a separate plugin if possible.
@@ -7,6 +7,13 @@ Thank you for considering a contribution! Generally, Geyser welcomes PRs from ev
 
 *Pull requests for Geyser:* Anything that fixes compatibility between Java or Bedrock or improves the quality of play for Bedrock players. The exception is wherever direct server access is required; in this case, it may be better for Floodgate.
 
+## AI-generated pull requests
+
+EduGeyser accepts AI-generated pull requests. We recommend using a capable coding model for AI-assisted contributions. If AI is used, the pull request description must disclose the model and harness (the tool or environment used to run it).
+
+AI tools may prepare, review, and test changes and respond to pull request comments. The author must understand the changes in the pull request and remains responsible for the pull request and any replies posted on their behalf.
+
+## Code style
 
 We have some general style guides that should be applied throughout the code:
 
