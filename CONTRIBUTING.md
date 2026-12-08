@@ -9,7 +9,7 @@ Thank you for considering a contribution! EduGeyser welcomes pull requests from 
 
 ## AI-generated pull requests
 
-EduGeyser accepts AI-generated pull requests. Disclosure of AI use is optional. If you use AI to prepare a contribution, we recommend a capable coding model such as [Claude Opus 5.5](https://www.anthropic.com/claude-opus-5-5) or a model with comparable or stronger coding capabilities.
+EduGeyser accepts AI-generated pull requests. If you use AI to prepare a contribution, we recommend using a capable coding model. Disclose the model and harness (the tool or environment used to run it) in your pull request description.
 
 The pull request author is responsible for reviewing, understanding, and testing the entire change before submitting it. The author handles replies to pull request comments personally. Keep automatic AI replies disabled.
 
