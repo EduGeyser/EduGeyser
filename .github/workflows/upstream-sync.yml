@@ -1,0 +1,93 @@
+name: Upstream Sync
+
+# Check upstream Geyser daily and open/update a reviewable sync PR.
+# This deliberately does not auto-merge into the RealmsNetwork default branch.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Merge upstream and open or update PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          branch="automation/upstream-sync"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream https://github.com/GeyserMC/Geyser.git
+          git fetch origin "refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
+          git fetch upstream "refs/heads/master:refs/remotes/upstream/master"
+
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
+            git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch"
+            git checkout -B "$branch" "refs/remotes/origin/$branch"
+          else
+            git checkout -b "$branch" "refs/remotes/origin/$DEFAULT_BRANCH"
+          fi
+          original_sha="$(git rev-parse HEAD)"
+
+          if ! git merge --no-edit "refs/remotes/origin/$DEFAULT_BRANCH"; then
+            git merge --abort || true
+            echo "::error::The sync branch conflicts with the current default branch. Resolve the conflict before the next sync."
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor refs/remotes/upstream/master HEAD; then
+            if ! git merge --no-ff --no-edit refs/remotes/upstream/master; then
+              git merge --abort || true
+              echo "::error::Upstream Geyser has conflicts with RealmsNetwork changes. No branch was pushed."
+              exit 1
+            fi
+          fi
+
+          if [[ "$(git rev-parse HEAD)" == "$original_sha" ]]; then
+            echo "No new default-branch or upstream commits."
+            exit 0
+          fi
+
+          if [[ "$(git rev-list --count "refs/remotes/origin/${DEFAULT_BRANCH}..HEAD")" -eq 0 ]]; then
+            echo "The sync branch has no changes relative to the default branch."
+            exit 0
+          fi
+
+          git push origin "$branch"
+
+          title="Sync upstream Geyser master"
+          body="Automated sync of GeyserMC/Geyser master into RealmsNetwork/EduGeyser.
+
+          This PR is intentionally not auto-merged. Review upstream changes and preserve RealmsNetwork-specific behavior before merging."
+
+          pr_state="$(gh pr view "$branch" --json state --jq '.state' 2>/dev/null || true)"
+          if [[ "$pr_state" == "OPEN" ]]; then
+            gh pr edit "$branch" --title "$title" --body "$body"
+          else
+            gh pr create --base "$DEFAULT_BRANCH" --head "$branch" --title "$title" --body "$body"
+          fi
+
+          # GITHUB_TOKEN-created pushes do not start ordinary push/PR workflows.
+          # Dispatch the existing build explicitly so each automated sync is tested.
+          gh workflow run build.yml --ref "$branch"
