@@ -293,9 +293,9 @@ public class CustomBiomeResourcePackManagerTest {
         try (ZipFile zipFile = new ZipFile(pack.toFile())) {
             for (ZipEntry entry : zipFile.stream().toList()) {
                 if (entry.getName().endsWith(".json")) {
-                    try (InputStream stream = zipFile.getInputStream(entry)) {
-                        files.put(entry.getName(), (JsonObject) JsonParser.parseReader(
-                            new InputStreamReader(stream, StandardCharsets.UTF_8)));
+                    try (InputStream stream = zipFile.getInputStream(entry);
+                         InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+                        files.put(entry.getName(), (JsonObject) JsonParser.parseReader(reader));
                     }
                 }
             }

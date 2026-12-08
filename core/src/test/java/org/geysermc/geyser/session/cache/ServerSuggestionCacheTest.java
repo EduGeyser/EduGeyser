@@ -86,7 +86,10 @@ public class ServerSuggestionCacheTest {
     private int transactionOf(String text) {
         ArgumentCaptor<ServerboundCommandSuggestionPacket> captor = ArgumentCaptor.forClass(ServerboundCommandSuggestionPacket.class);
         verify(session, atLeastOnce()).sendDownstreamGamePacket(captor.capture());
-        return captor.getAllValues().stream().filter(p -> p.getText().equals(text)).reduce((a, b) -> b).orElseThrow().getTransactionId();
+        List<ServerboundCommandSuggestionPacket> matching = captor.getAllValues().stream()
+            .filter(packet -> packet.getText().equals(text))
+            .toList();
+        return matching.getLast().getTransactionId();
     }
 
     @Test
