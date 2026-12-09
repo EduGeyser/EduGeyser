@@ -50,12 +50,12 @@ jobs:
             echo 'stage=true' >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Checkout the matching NetworkM review source
+      - name: Checkout the merged NetworkM source
         if: steps.networkm.outputs.stage == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: xandev641/NetworkM
-          ref: 106d371093288ef991c88ee0d6f6a75029632e9d
+          repository: EduGeyser/NetworkM
+          ref: b05e4260a0baa8c2e3acaa8e11d39764c52e145a
           path: .ci/networkm
           submodules: recursive
           persist-credentials: false
