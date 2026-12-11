@@ -25,6 +25,7 @@
 
 package org.geysermc.geyser.command.defaults;
 
+import io.github.sendablemetatype.netty.channel.nethernet.NetherNetChannel;
 import io.github.sendablemetatype.netty.channel.nethernet.engine.IceEndpoint;
 import io.github.sendablemetatype.netty.channel.nethernet.nxs.ProviderClient;
 import io.github.sendablemetatype.netty.channel.nethernet.nxs.ServerStatus;
@@ -36,33 +37,43 @@ import org.geysermc.geyser.GeyserImpl;
 import org.geysermc.geyser.api.util.TriState;
 import org.geysermc.geyser.command.GeyserCommand;
 import org.geysermc.geyser.command.GeyserCommandSource;
+import org.geysermc.geyser.network.nethernet.NetherNetConnectionStats;
 import org.geysermc.geyser.network.nethernet.NetherNetNxs;
 import org.geysermc.geyser.network.nethernet.NetherNetServer;
 import org.geysermc.geyser.network.nethernet.NethernetManagerImpl;
+import org.geysermc.geyser.session.GeyserSession;
 import org.incendo.cloud.CommandManager;
 import org.incendo.cloud.context.CommandContext;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 import static org.incendo.cloud.parser.standard.StringParser.greedyStringParser;
+import static org.incendo.cloud.parser.standard.StringParser.stringParser;
 
 /**
  * {@code geyser nethernet}: what NetherNet's signaling does, from the console only, as upstream Geyser's command.
- * {@code status} and {@code action} concern the signaling service (NXS), {@code advertised} every source, and
- * {@code diagnostics} the ICE port and NXS.
+ * {@code status} and {@code action} concern the signaling service (NXS), {@code advertised} every source,
+ * {@code diagnostics} the ICE port and NXS, and {@code stats} each player's connection.
  */
 public class NetherNetCommand extends GeyserCommand {
     private static final String ARGUMENTS = "arguments";
+    private static final String PLAYER = "player";
     private static final String NXS_NOT_RUNNING = "The signaling service (NXS) is not running.";
+    /** How long {@code stats} waits for the engine's answer about one connection. */
+    private static final long STATS_WAIT_MILLIS = 2000;
 
     private final GeyserImpl geyser;
 
@@ -81,11 +92,15 @@ public class NetherNetCommand extends GeyserCommand {
         manager.command(baseBuilder(manager).literal("action").handler(this::action));
         manager.command(baseBuilder(manager).literal("diagnostics").handler(this::diagnostics));
         manager.command(baseBuilder(manager).literal("advertised").handler(this::advertised));
+        manager.command(baseBuilder(manager)
+            .literal("stats")
+            .optional(PLAYER, stringParser())
+            .handler(this::stats));
     }
 
     @Override
     public void execute(CommandContext<GeyserCommandSource> context) {
-        context.sender().sendMessage("Usage: " + rootCommand() + " " + name() + " <status | action | diagnostics | advertised>");
+        context.sender().sendMessage("Usage: " + rootCommand() + " " + name() + " <status | action | diagnostics | advertised | stats>");
     }
 
     /**
@@ -160,7 +175,7 @@ public class NetherNetCommand extends GeyserCommand {
         // which must not wait. The other lines follow the ICE port's, to keep their order.
         manager.iceSockets().whenCompleteAsync((sockets, failure) -> {
             source.sendMessage(failure == null ? iceSockets(sockets)
-                : "Could not ask the ICE port which addresses it is open on: " + iceSocketsFailure(failure) + ".");
+                : "Could not ask the ICE port which addresses it is open on: " + engineFailure(failure) + ".");
             nxsDiagnostics(source, manager);
         }, geyser.getScheduledThread());
     }
@@ -211,6 +226,47 @@ public class NetherNetCommand extends GeyserCommand {
         }
     }
 
+    /**
+     * Show how the connection of each NetherNet player is doing: a line each, or everything for one player
+     */
+    private void stats(CommandContext<GeyserCommandSource> context) {
+        GeyserCommandSource source = context.sender();
+        if (manager(source) == null) {
+            return;
+        }
+
+        String player = context.<String>optional(PLAYER).orElse(null);
+        List<CompletableFuture<@Nullable String>> lines = new ArrayList<>();
+        for (GeyserSession session : geyser.getSessionManager().getAllSessions()) {
+            String name = session.bedrockUsername();
+            if (player != null && !player.equalsIgnoreCase(name)) {
+                continue;
+            }
+            if (!(session.getUpstream().getSession().getPeer().getChannel() instanceof NetherNetChannel channel)) {
+                continue;
+            }
+            lines.add(NetherNetConnectionStats.of(channel).toCompletableFuture()
+                .orTimeout(STATS_WAIT_MILLIS, TimeUnit.MILLISECONDS)
+                .handle((stats, failure) -> {
+                    if (failure != null) {
+                        return name + ": could not read the connection's metrics: " + engineFailure(failure) + ".";
+                    }
+                    // No line while the connection has no SCTP association
+                    return stats == null ? null : player == null ? stats.summary(name) : stats.details(name);
+                }));
+        }
+
+        // The engine answers on its own thread, which must not block, and the command may run on the server thread,
+        // which must not wait.
+        CompletableFuture.allOf(lines.toArray(CompletableFuture[]::new)).thenRunAsync(() -> {
+            List<String> known = lines.stream().map(CompletableFuture::join).filter(Objects::nonNull).toList();
+            if (known.isEmpty()) {
+                source.sendMessage(player == null ? "No players are connected over NetherNet." : player + " is not connected over NetherNet.");
+            }
+            known.forEach(source::sendMessage);
+        }, geyser.getScheduledThread());
+    }
+
     /** What this server's own answers announce, over HTTP signaling when it runs, and over Xbox signaling. */
     static String announced(NetherNetServer.Announced announced, boolean httpSignaling) {
         String subject = httpSignaling ? "HTTP and Xbox signaling advertise" : "Xbox signaling advertises";
@@ -241,7 +297,7 @@ public class NetherNetCommand extends GeyserCommand {
                 .map(family -> "IPv" + family.number()).collect(Collectors.joining(" and ")) + ".";
     }
 
-    private static String iceSocketsFailure(Throwable failure) {
+    private static String engineFailure(Throwable failure) {
         return failure instanceof TimeoutException ? "the engine did not answer in time" : NetherNetNxs.failure(failure);
     }
 
