@@ -259,11 +259,10 @@ public final class NetherNetCertificateManager implements TlsContextSelector, Au
 
     /**
      * The TLS context to serve, or null while no valid certificate exists.
-     * An expired certificate is withdrawn rather than served: clients treat
-     * an invalid certificate as terminal for signaling and go to RakNet,
-     * which this server does not serve, while a server that refuses TLS
-     * outright sends clients to plain HTTP (26.40 and later with their TOFU
-     * flow), keeping NetherNet alive.
+     * An expired certificate is withdrawn rather than served, because clients
+     * treat an invalid certificate as terminal for signaling, while a server
+     * that refuses TLS outright sends them to plain HTTP (26.40 and later
+     * with their TOFU flow), keeping NetherNet alive.
      * Consulted per connection, so withdrawal needs no rebind and reverses
      * itself the moment a renewal succeeds.
      */
@@ -286,9 +285,9 @@ public final class NetherNetCertificateManager implements TlsContextSelector, Au
     /**
      * Publishes a freshly adopted or issued certificate atomically with its
      * expiry, unless a stock client would reject it, in which case TLS is
-     * withdrawn instead: serving rejected material sends clients to RakNet,
-     * which this server does not serve, while refusing TLS sends them to plain
-     * HTTP (26.40 and later with their TOFU flow).
+     * withdrawn instead, because clients treat rejected material as terminal
+     * for signaling, while refusing TLS sends them to plain HTTP (26.40 and
+     * later with their TOFU flow).
      * For a certificate this manager just obtained from Let's Encrypt a
      * rejection is pathological (a JVM trust store without the ISRG root),
      * but the same gate applies to every certificate regardless of origin.

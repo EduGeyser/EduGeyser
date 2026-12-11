@@ -55,11 +55,11 @@ import java.util.function.LongSupplier;
  *
  * Every certificate passes {@link NetherNetCertificateManager#clientRejectionReason}
  * before being served, and expiry is re-checked per connection, because a
- * certificate a stock client rejects is strictly worse than none: the 26.40
- * client treats an invalid certificate as terminal for signaling and goes to
- * RakNet, which this server does not serve, while a server that refuses TLS
- * outright sends it to plain HTTP and its TOFU flow. Returning null here is
- * that refusal, and plain HTTP stays on whatever this source serves. For the
+ * certificate a stock client rejects is strictly worse than none. The 26.40
+ * client treats an invalid certificate as terminal for signaling, while a
+ * server that refuses TLS outright sends it to plain HTTP and its TOFU flow.
+ * Returning null here is that refusal, and plain HTTP stays on whatever this
+ * source serves. For the
  * same reason a connection is only served a certificate that names what the
  * client asked for: the domain it sent as SNI, or an IP address when it sent
  * none, which clients do when they dial an IP.

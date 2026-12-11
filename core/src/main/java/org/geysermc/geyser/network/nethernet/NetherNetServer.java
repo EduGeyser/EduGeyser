@@ -811,9 +811,8 @@ public class NetherNetServer {
      * Binds the HTTP signaling front end on the Bedrock address and the
      * signaling port, TCP, and adds it to the endpoint. Retail clients joining
      * by address and Education clients joining from the server list signal
-     * here; Education tries HTTPS first and plain HTTP after a refused TLS
-     * connection, and would fall back to RakNet only after both, which
-     * EduGeyser does not serve.
+     * here. Education tries HTTPS first and plain HTTP after a refused TLS
+     * connection.
      *
      * Plain HTTP stays on next to HTTPS, so a join works whatever happens
      * with TLS: a TLS problem, a client that rejects the certificate and tries
