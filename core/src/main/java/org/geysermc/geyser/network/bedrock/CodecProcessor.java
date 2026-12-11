@@ -36,17 +36,16 @@ import org.cloudburstmc.protocol.bedrock.codec.v2168.Bedrock_v2168;
 import org.cloudburstmc.protocol.bedrock.codec.v2168.serializer.MovePlayerSerializer_v2168;
 import org.cloudburstmc.protocol.bedrock.codec.v2168.serializer.PlayerSkinSerializer_v2168;
 import org.cloudburstmc.protocol.bedrock.codec.v2193.serializer.BossEventSerializer_v2193;
+import org.cloudburstmc.protocol.bedrock.codec.v2225.serializer.ClientboundDebugRendererSerializer_v2225;
 import org.cloudburstmc.protocol.bedrock.codec.v291.serializer.PlayerHotbarSerializer_v291;
 import org.cloudburstmc.protocol.bedrock.codec.v291.serializer.SetEntityLinkSerializer_v291;
 import org.cloudburstmc.protocol.bedrock.codec.v390.serializer.PlayerSkinSerializer_v390;
 import org.cloudburstmc.protocol.bedrock.codec.v419.serializer.MovePlayerSerializer_v419;
 import org.cloudburstmc.protocol.bedrock.codec.v557.serializer.SetEntityDataSerializer_v557;
 import org.cloudburstmc.protocol.bedrock.codec.v662.serializer.SetEntityMotionSerializer_v662;
-import org.cloudburstmc.protocol.bedrock.codec.v671.serializer.ClientboundDebugRendererSerializer_v671;
 import org.cloudburstmc.protocol.bedrock.codec.v975.serializer.InventorySlotSerializer_v975;
 import org.cloudburstmc.protocol.bedrock.codec.v975.serializer.MobEquipmentSerializer_v975;
 import org.cloudburstmc.protocol.bedrock.codec.v975.serializer.MoveEntityAbsoluteSerializer_v975;
-import org.cloudburstmc.protocol.bedrock.data.ClientboundDebugRendererType;
 import org.cloudburstmc.protocol.bedrock.packet.AnvilDamagePacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BossEventPacket;
@@ -95,8 +94,6 @@ import org.cloudburstmc.protocol.common.util.VarInts;
 import org.geysermc.geyser.GeyserImpl;
 import org.geysermc.geyser.session.UpstreamSession;
 
-import java.awt.Color;
-
 /**
  * Processes the Bedrock codec to remove or modify unused or unsafe packets and fields.
  */
@@ -134,28 +131,9 @@ public class CodecProcessor {
     };
 
     // Protocol 893 moved debug markers to a string action and optional payload. The protocol
-    // library still writes the older numeric action and four separate floats for the color.
-    private static final BedrockPacketSerializer<ClientboundDebugRendererPacket> DEBUG_RENDERER_SERIALIZER = new ClientboundDebugRendererSerializer_v671() {
-        @Override
-        public void serialize(ByteBuf buffer, BedrockCodecHelper helper, ClientboundDebugRendererPacket packet) {
-            ClientboundDebugRendererType type = packet.getDebugMarkerType();
-            helper.writeString(buffer, switch (type) {
-                case INVALID -> "invalid";
-                case CLEAR_DEBUG_MARKERS -> "cleardebugmarkers";
-                case ADD_DEBUG_MARKER_CUBE -> "adddebugmarkercube";
-            });
-            boolean hasMarker = type == ClientboundDebugRendererType.ADD_DEBUG_MARKER_CUBE;
-            buffer.writeBoolean(hasMarker);
-            if (hasMarker) {
-                helper.writeString(buffer, packet.getMarkerText());
-                helper.writeVector3f(buffer, packet.getMarkerPosition());
-                Color color = new Color(packet.getMarkerColorRed(), packet.getMarkerColorGreen(),
-                    packet.getMarkerColorBlue(), packet.getMarkerColorAlpha());
-                buffer.writeIntLE(color.getRGB());
-                buffer.writeLongLE(packet.getMarkerDuration());
-            }
-        }
-
+    // library writes that form only from protocol 2225, and the older numeric action and four
+    // separate floats for the color below it, so its 2225 serializer is used for every version.
+    private static final BedrockPacketSerializer<ClientboundDebugRendererPacket> DEBUG_RENDERER_SERIALIZER = new ClientboundDebugRendererSerializer_v2225() {
         @Override
         public void deserialize(ByteBuf buffer, BedrockCodecHelper helper, ClientboundDebugRendererPacket packet) {
             throw new IllegalPacketException("Client cannot send ClientboundDebugRendererPacket!");
