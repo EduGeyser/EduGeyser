@@ -1,4 +1,4 @@
-<img src="https://edugeyser.org/img/site/geyser.png" alt="EduGeyser" width="480"/>
+<img src="https://edugeyser.org/img/site/geyser.webp" alt="EduGeyser" width="480"/>
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -10,46 +10,30 @@ Website and documentation: [edugeyser.org](https://edugeyser.org)
 
 ## Features
 
-- Education Edition players from any school or tenant can join. The server needs no per-tenant configuration.
-- Player identity is verified through Microsoft Education Services.
-- Three [ways for Education players to connect](#education-connection-methods): connection ID, join codes, and the Education Edition server list. An optional tenant whitelist restricts which organizations may join.
-- Bedrock and Education players connect over [NetherNet](#nethernet), on every platform.
-- Bedrock players can join from their Xbox friends list through the [MCXboxBroadcast](https://github.com/EduGeyser/MCXboxBroadcast) extension, which advertises the server's NetherNet endpoint.
-- Education player skins are shown to Java players through the [EduGeyser Signing Relay](https://github.com/EduGeyser/EduGeyser-Signing-Relay).
-- [EduFloodgate](https://github.com/EduGeyser/EduFloodgate) gives Education players a Java identity on online-mode servers. [EduFloodgate-Modded](https://github.com/EduGeyser/EduFloodgate-Modded) covers Fabric and NeoForge servers.
-- The UUID format for Education players is set in `uuid/scheme.yml`, which exists in the Geyser config folder and in the data folder of every EduFloodgate instance. The setting must be the same everywhere, or a player gets different UUIDs on different servers. `modern`, the default, derives the UUID from the identity verified by Microsoft. `legacy` derives it from the tenant and username only; it is insecure and should only be used if you have a specific reason to.
+- Education Edition players from any organization can join with no per-tenant configuration, verified through Microsoft Education Services.
+- Three [ways for Education players to connect](#education-connection-methods) (connection ID, join codes, and the Education server list), plus an optional tenant whitelist.
+- Bedrock players can join from their Xbox friends list through the [MCXboxBroadcast](https://github.com/EduGeyser/MCXboxBroadcast) extension ([docs](https://edugeyser.org/wiki/other/mcxboxbroadcast)).
+- Education player skins are shown to Java players through the [EduGeyser Signing Relay](https://github.com/EduGeyser/EduGeyser-Signing-Relay) ([docs](https://edugeyser.org/wiki/other/signing-relay)).
+- [EduFloodgate](https://github.com/EduGeyser/EduFloodgate) gives Education players a Java identity on online-mode servers, and [EduFloodgate-Modded](https://github.com/EduGeyser/EduFloodgate-Modded) covers Fabric and NeoForge. See [Education Players](https://edugeyser.org/wiki/floodgate/education) for usernames and UUIDs.
 
-## NetherNet
+## Ports and Signaling
 
-NetherNet is the main transport of Education Edition, and Bedrock Edition has started using it for standard connections as well, so it is not an Education-only feature. EduGeyser serves Bedrock players over NetherNet only, on every platform.
+Open and forward the Bedrock port (19132 by default) on both TCP and UDP. TCP carries HTTP signaling for direct connections and the Education server list, while UDP carries the game traffic. See [Port Forwarding](https://edugeyser.org/wiki/geyser/port-forwarding) for port setup.
 
-EduGeyser listens on the Bedrock port (19132 by default) on both TCP and UDP, so open and forward both. TCP carries HTTP signaling, which direct connections and joins from the Education server list need. UDP carries every player's NetherNet traffic, joins over Xbox signaling (join codes, connection IDs and friend list joins) included. To put either side on a port of its own, set `webrtc-port` (UDP) or `port` under `signaling` (TCP) in the `bedrock` section of the config.
+For direct connections, EduGeyser serves HTTPS signaling automatically by obtaining a Let's Encrypt certificate for the server's IP (or using a certificate you provide). Without a valid certificate, players connect over plain HTTP signaling and see a trust prompt on their first join. See [HTTPS for NetherNet](https://edugeyser.org/wiki/geyser/nethernet-https) for certificate setup and signaling details.
 
-Connection ID, join code, and Xbox friends list joins run over Microsoft's signaling service and therefore always use NetherNet.
-
-A server list entry only advertises an IP and port, which is the same as typing them into Bedrock's server list. For such direct connections the client tries two modes in order, and EduGeyser serves both:
-
-1. **NetherNet with HTTPS signaling.** EduGeyser obtains a certificate for the server's IP from Let's Encrypt automatically. You can also use your own certificate: set `certificate`, `private-key` and `password` under `bedrock.signaling.builtin.https` in the config (a PEM chain and its key, or a PKCS12 file), as in upstream Geyser, or place `cert.pem` and `key.pem` in the `nethernet` folder next to the Geyser config. EduGeyser checks that the certificate is valid and reloads it when its files change.
-2. **NetherNet with HTTP signaling**, used when no valid certificate is available or the client rejects the HTTPS connection. The server proves its identity with the key in `nethernet/identity.pem`, the same file upstream Geyser uses (EduGeyser moves a key from the older `nethernet/identity-key.pem` there). The client shows a trust prompt on the first connection and again whenever that key changes.
-
-If neither works, for example because the TCP port is not forwarded, Education falls back to RakNet, which EduGeyser does not serve, so the join fails.
-
-EduGeyser can also register with an NXS signaling service, as upstream Geyser can: set `mode` under `bedrock.signaling` to `nxs` or `hybrid`, and choose the service in `nxs.endpoint` (by default `https://agent.warden.cloud`, upstream Geyser's default). The service sets up the connections of players who join through it, and their traffic arrives on the NetherNet UDP port like every other join. `nxs` turns HTTP signaling off, so players who add the server by its own address and the Education server list can no longer join; `hybrid` keeps HTTP signaling on. Joins over Xbox signaling work in every mode. The default service doesn't accept Education players, so on a server for Education players use `builtin` or `hybrid`, because in `nxs` they can only join over Xbox signaling (join codes and connection IDs). The registration and the DTLS certificate NXS players see are kept in `nethernet/provider-state`, where upstream Geyser keeps them. `geyser nethernet` (console only) shows what each source advertises and the service's status.
-
-Behind a proxy or relay, EduGeyser can see each player's real address: list TCP proxies that send PROXY protocol in `haproxy-protocol-whitelisted-ips`, HTTP proxies that send `X-Forwarded-For` in `signaling-trusted-proxies`, and UDP relays that send PROXY protocol v2 in `webrtc-proxy-protocol-relays`, all under `advanced.bedrock` in the config.
+External NXS signaling (`nxs` or `hybrid` mode) is also supported, but the default service doesn't accept Education players. A server for Education players should stay on `builtin` or `hybrid` if they join directly or from the Education server list. Behind a proxy or relay, EduGeyser can also read real client addresses from PROXY protocol or `X-Forwarded-For` headers.
 
 ## Education Connection Methods
 
-EduGeyser provides these connection methods for Education players. Their commands are under `/edu`, and their config and session files are in the `education` folder next to the Geyser config:
+EduGeyser includes built-in connection methods for Education players:
 
-- **Connection ID**: a stable ID that players enter in Education Edition's join dialog. It works across all tenants and needs no account. EduGeyser prints it to the console on every startup.
-- **Join codes**: codes or share links, each tied to one M365 Education tenant. Run `/edu joincode add` and sign in with an M365 Education account to create one.
-- **Server list**: the server appears in Education Edition's own server browser. This requires Global Admin access to an M365 Education tenant.
-- **Tenant whitelist**: optionally restricts which organizations may join. It is off by default.
+- **Connection ID**: a stable ID printed on startup that works across all tenants and needs no account.
+- **Join codes**: per-tenant codes and share links created with `/edu joincode add` using any M365 Education account.
+- **Server list**: lists the server in Education Edition's server browser. Requires Global Admin access to an M365 Education tenant.
+- **Tenant whitelist**: optionally restricts which organizations may join. Off by default.
 
-The [Connection Methods](https://edugeyser.org/wiki/geyser/education/connection-methods) page on the website documents all of them.
-
-Earlier versions of EduGeyser provided these methods through a bundled extension. On the first startup of a newer version, EduGeyser removes that extension and moves its files from `extensions/edu` to `education`, so join codes and server list registrations keep working without a new sign in.
+See [Connection Methods](https://edugeyser.org/wiki/geyser/connection-methods) on the website for setup, commands, and file locations.
 
 ## Supported Versions
 
@@ -61,7 +45,7 @@ Earlier versions of EduGeyser provided these methods through a bundled extension
 
 ## Platforms
 
-EduGeyser builds for Standalone, Velocity, BungeeCord, Spigot, ViaProxy, Fabric, and NeoForge. NetherNet is available on all of them.
+EduGeyser builds for Standalone, Velocity, BungeeCord, Spigot, ViaProxy, Fabric, and NeoForge.
 
 ## Downloads
 
@@ -69,10 +53,12 @@ Get the latest jars from the [download page](https://edugeyser.org/download) or 
 
 ## Setting Up
 
-- [Education Setup](https://edugeyser.org/wiki/geyser/education/setup)
-- [Connection Methods](https://edugeyser.org/wiki/geyser/education/connection-methods)
-- [EduFloodgate](https://edugeyser.org/wiki/geyser/education/edufloodgate)
-- [Troubleshooting and FAQ](https://edugeyser.org/wiki/geyser/education/troubleshooting)
+- [Setup](https://edugeyser.org/wiki/geyser/setup)
+- [Connection Methods](https://edugeyser.org/wiki/geyser/connection-methods)
+- [Port Forwarding](https://edugeyser.org/wiki/geyser/port-forwarding)
+- [HTTPS for NetherNet](https://edugeyser.org/wiki/geyser/nethernet-https)
+- [EduFloodgate](https://edugeyser.org/wiki/floodgate/education)
+- [Common Issues](https://edugeyser.org/wiki/geyser/common-issues) and [FAQ](https://edugeyser.org/wiki/geyser/faq)
 
 The rest of the [wiki](https://edugeyser.org/wiki/) covers the Geyser features EduGeyser shares with upstream.
 
@@ -93,7 +79,7 @@ The rest of the [wiki](https://edugeyser.org/wiki/) covers the Geyser features E
 | [webrtc-java](https://github.com/EduGeyser/webrtc-java) | WebRTC binding used by the NetherNet transport |
 | [education-edition-support](https://github.com/EduGeyser/education-edition-support) | Bedrock protocol library with the Education Edition codecs |
 | [EduGeyserWebsite](https://github.com/EduGeyser/EduGeyserWebsite) | Source of edugeyser.org |
-| [EduGeyser-Docs](https://codeberg.org/SendableMetatype/EduGeyser-Docs) | Early documentation of Education Edition systems, written while developing EduGeyser. Out of date and does not cover recent changes, but may be updated soon |
+| [EduGeyser-Docs](https://codeberg.org/SendableMetatype/EduGeyser-Docs) | Early documentation of Education Edition systems, written while developing EduGeyser. Out of date and doesn't cover recent changes, but may be updated soon |
 
 ## Compiling
 
