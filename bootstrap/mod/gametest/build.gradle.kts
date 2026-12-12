@@ -45,4 +45,9 @@ tasks {
     jar.get().enabled = false
     shadowJar.get().enabled = false
     mergeShadowAndJarJar.get().enabled = false
+
+    // Without a jar there is nothing to publish
+    withType<AbstractPublishToMaven>().configureEach {
+        enabled = false
+    }
 }
