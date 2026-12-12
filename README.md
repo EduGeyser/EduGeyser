@@ -95,12 +95,20 @@ The rest of the [wiki](https://edugeyser.org/wiki/) covers the Geyser features E
 | [EduGeyserWebsite](https://github.com/EduGeyser/EduGeyserWebsite) | Source of edugeyser.org |
 | [EduGeyser-Docs](https://codeberg.org/SendableMetatype/EduGeyser-Docs) | Early documentation of Education Edition systems, written while developing EduGeyser. Out of date and does not cover recent changes, but may be updated soon |
 
+## NetherNet engines
+
+The `bedrock.webrtc-engine` setting accepts `AUTO`, `LIBWEBRTC`, or `LIBDATACHANNEL`. The default prefers libwebrtc and uses libdatachannel on hosts where the preferred native cannot load. Setting an engine explicitly requires that provider. Linux musl and FreeBSD use libdatachannel in automatic mode.
+
+NetworkM merged the fallback in [`b05e426`](https://github.com/EduGeyser/NetworkM/commit/b05e4260a0baa8c2e3acaa8e11d39764c52e145a). For a local macOS ARM64 build, check out that commit in the sibling NetworkM directory, run `git submodule update --init --recursive` and `native/stage-binding.sh macos-arm64` there, then build EduGeyser with `-PlocalNetworkM -PwebrtcNatives=macos-aarch64 -PdataChannelNatives=macos-arm64`. Use the corresponding classifiers on other hosts. The two classifier properties accept comma-separated lists. An empty list excludes that provider's natives. Without a libdatachannel classifier list, the build uses the binding's architecture-detect bundle.
+
 ## Compiling
 
 1. Clone the repository.
 2. Run `git submodule update --init --recursive` in the repository root. This downloads the submodules the build needs.
 3. Build with JDK 27: `./gradlew build` (on Windows `gradlew build`).
 4. The jars are in `bootstrap/<platform>/build/libs/EduGeyser-<Platform>.jar`. The Fabric and NeoForge jars are in `bootstrap/mod/<platform>/build/libs/`.
+
+During review, `-PlocalNetworkM` uses the companion changes directly. To exercise ordinary Maven resolution, stage NetworkM locally from that commit with `NETWORK_PUBLISH_VERSION=2.1.0-libdatachannel.2 ./gradlew publishToMavenLocal` after staging the binding. This prerelease coordinate is reserved for these changes. CI review builds stage the pinned sources and package the runner’s Linux glibc x86-64 libdatachannel native in the `EduGeyser` artifact, as indicated in the workflow summary. Builds on master use the published dependencies and the full native bundle.
 
 Two opt-in properties build against checkouts placed next to this one instead of the pinned versions:
 
