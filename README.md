@@ -4,7 +4,7 @@
 
 # EduGeyser
 
-EduGeyser is a fork of [Geyser](https://github.com/GeyserMC/Geyser) that lets Minecraft: Education Edition players join Minecraft: Java Edition servers. Bedrock Edition players can join the same server at the same time.
+EduGeyser is a fork of [Geyser](https://github.com/GeyserMC/Geyser) that lets Minecraft Education players join Minecraft: Java Edition servers. Bedrock Edition players can join the same server at the same time.
 
 > [!WARNING]
 > EduGeyser is an independent fork of Geyser. It isn't made by GeyserMC and isn't affiliated with GeyserMC or Microsoft. Please don't ask GeyserMC for help with EduGeyser, because they can't help you. Ask on the [EduGeyser Discord](https://edugeyser.org/discord) instead.
@@ -13,7 +13,7 @@ Website and documentation: [edugeyser.org](https://edugeyser.org)
 
 ## Features
 
-- Education Edition players from any organization can join with no per-tenant configuration, verified through Microsoft Education Services.
+- Minecraft Education players from any organization can join with no per-tenant configuration, verified through Microsoft Education Services.
 - Three [ways for Education players to connect](#education-connection-methods) (connection ID, join codes, and the Education server list), plus an optional tenant whitelist.
 - Bedrock players can join from their Xbox friends list through the [MCXboxBroadcast](https://github.com/EduGeyser/MCXboxBroadcast) extension ([docs](https://edugeyser.org/wiki/other/mcxboxbroadcast)).
 - Education player skins are shown to Java players through the [EduGeyser Signing Relay](https://github.com/EduGeyser/EduGeyser-Signing-Relay) ([docs](https://edugeyser.org/wiki/other/signing-relay)).
@@ -33,7 +33,7 @@ EduGeyser includes built-in connection methods for Education players:
 
 - **Connection ID**: a stable ID printed on startup that works across all tenants and needs no account.
 - **Join codes**: per-tenant codes and share links created with `/edu joincode add` using any M365 Education account.
-- **Server list**: lists the server in Education Edition's server browser. Requires Global Admin access to an M365 Education tenant.
+- **Server list**: lists the server in Minecraft Education's server browser. Requires Global Admin access to an M365 Education tenant.
 - **Tenant whitelist**: optionally restricts which organizations may join. Off by default.
 
 See [Connection Methods](https://edugeyser.org/wiki/geyser/connection-methods) on the website for setup, commands, and file locations.
@@ -74,15 +74,15 @@ The rest of the [wiki](https://edugeyser.org/wiki/) covers the Geyser features E
 
 | Repository | Purpose |
 |------------|---------|
-| [EduFloodgate](https://github.com/EduGeyser/EduFloodgate) | Floodgate fork for Education Edition support |
+| [EduFloodgate](https://github.com/EduGeyser/EduFloodgate) | Floodgate fork for Minecraft Education support |
 | [EduFloodgate-Modded](https://github.com/EduGeyser/EduFloodgate-Modded) | EduFloodgate for Fabric and NeoForge |
 | [MCXboxBroadcast](https://github.com/EduGeyser/MCXboxBroadcast) | Xbox friends list broadcasting |
 | [EduGeyser-Signing-Relay](https://github.com/EduGeyser/EduGeyser-Signing-Relay) | Skin signing service for Education player skins |
 | [NetworkM](https://github.com/EduGeyser/NetworkM) | RakNet and NetherNet transports |
 | [webrtc-java](https://github.com/EduGeyser/webrtc-java) | WebRTC binding used by the NetherNet transport |
-| [education-edition-support](https://github.com/EduGeyser/education-edition-support) | Bedrock protocol library with the Education Edition codecs |
+| [education-edition-support](https://github.com/EduGeyser/education-edition-support) | Bedrock protocol library with the Minecraft Education codecs |
 | [EduGeyserWebsite](https://github.com/EduGeyser/EduGeyserWebsite) | Source of edugeyser.org |
-| [EduGeyser-Docs](https://codeberg.org/SendableMetatype/EduGeyser-Docs) | Early documentation of Education Edition systems, written while developing EduGeyser. Out of date and doesn't cover recent changes, but may be updated soon |
+| [EduGeyser-Docs](https://codeberg.org/SendableMetatype/EduGeyser-Docs) | Early documentation of Minecraft Education systems, written while developing EduGeyser. Out of date and doesn't cover recent changes, but may be updated soon |
 
 ## Compiling
 
@@ -118,7 +118,7 @@ Libraries used:
 
 Prior work:
 
-- [GeyserReversion](https://github.com/bundabrg/GeyserReversion) by [bundabrg](https://github.com/bundabrg), an earlier Geyser extension with Education Edition support
-- [mcedu-docs](https://github.com/josef240/mcedu-docs) by [josef240](https://github.com/josef240), documentation of Education Edition's inner workings
+- [GeyserReversion](https://github.com/bundabrg/GeyserReversion) by [bundabrg](https://github.com/bundabrg), an earlier Geyser extension with Minecraft Education support
+- [mcedu-docs](https://github.com/josef240/mcedu-docs) by [josef240](https://github.com/josef240), documentation of Minecraft Education's inner workings
 
 EduGeyser is licensed under the [MIT License](LICENSE).
