@@ -33,12 +33,8 @@ dependencies {
     // flat, the natives shaded flat, or NetherNet dies at class load
     // (NoClassDefFoundError: io/github/sendablemetatype/webrtc/...) or native load.
     shadowBundle("io.github.sendablemetatype.webrtc:webrtc-java:${libs.versions.webrtc.java.get()}")
-    val webrtcNativePlatforms = (findProperty("webrtcNatives") as? String)
-        ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
-        ?: listOf("windows-x86_64", "windows-aarch64", "linux-x86_64", "linux-aarch64", "linux-aarch32", "macos-x86_64", "macos-aarch64")
-    webrtcNativePlatforms.forEach { platform ->
-        shadowBundle("io.github.sendablemetatype.webrtc:webrtc-java:${libs.versions.webrtc.java.get()}:$platform")
-    }
+    shadowBundle(libs.libdatachannel)
+    netherNetNativeArtifacts().forEach { shadowBundle(it) }
 
     // These are NOT transitively included, and instead shadowed (+ relocated, if not under the org.geyser namespace).
     // Avoids fabric complaining about non-SemVer versioning

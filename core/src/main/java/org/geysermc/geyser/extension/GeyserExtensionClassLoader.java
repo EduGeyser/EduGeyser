@@ -55,19 +55,21 @@ public class GeyserExtensionClassLoader extends URLClassLoader {
     private static final String[] CHILD_FIRST_CLASS_PREFIXES = {
         "dev.kastle.",
         "io.github.sendablemetatype.netty.",
-        "io.github.sendablemetatype.webrtc."
+        "io.github.sendablemetatype.webrtc.",
+        "tel.schich.libdatachannel."
     };
 
     /**
      * Resource name prefixes that load child first, for the same reason. The
      * webrtc-java native binaries sit at the jar root and are found through a
-     * classloader resource lookup, so without this an extension that bundles
-     * its own natives would extract the Geyser copy instead.
+     * classloader resource lookup. The libdatachannel classifier resource is
+     * matched by filename below so an extension resolves its own binding and native together.
      */
     private static final String[] CHILD_FIRST_RESOURCE_PREFIXES = {
         "dev/kastle/",
         "io/github/sendablemetatype/netty/",
         "io/github/sendablemetatype/webrtc/",
+        "tel/schich/libdatachannel/",
         "libwebrtc-java-",
         "webrtc-java-"
     };
@@ -137,7 +139,7 @@ public class GeyserExtensionClassLoader extends URLClassLoader {
 
     @Override
     public URL getResource(String name) {
-        if (childFirst(name, CHILD_FIRST_RESOURCE_PREFIXES)) {
+        if (childFirstResource(name)) {
             URL url = findResource(name);
             if (url != null) {
                 return url;
@@ -148,7 +150,7 @@ public class GeyserExtensionClassLoader extends URLClassLoader {
 
     @Override
     public Enumeration<URL> getResources(String name) throws IOException {
-        if (!childFirst(name, CHILD_FIRST_RESOURCE_PREFIXES)) {
+        if (!childFirstResource(name)) {
             return super.getResources(name);
         }
         // Keep all copies visible but put the extension's own copy first
@@ -165,6 +167,13 @@ public class GeyserExtensionClassLoader extends URLClassLoader {
             }
         }
         return Collections.enumeration(urls);
+    }
+
+    private static boolean childFirstResource(String name) {
+        return childFirst(name, CHILD_FIRST_RESOURCE_PREFIXES)
+                || name.endsWith("/native/libdatachannel-java.so")
+                || name.endsWith("/native/libdatachannel-java.dll")
+                || name.endsWith("/native/libdatachannel-java.dylib");
     }
 
     private static boolean childFirst(String name, String[] prefixes) {

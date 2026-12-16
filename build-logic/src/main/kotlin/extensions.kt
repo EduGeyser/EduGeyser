@@ -38,6 +38,26 @@ import org.gradle.kotlin.dsl.the
 import java.io.File
 import java.net.URI
 
+/** Native dependencies shared by core and the platforms that shade classifiers explicitly. */
+fun Project.netherNetNativeArtifacts(): List<String> {
+    fun classifiers(property: String): List<String>? = providers.gradleProperty(property).orNull
+        ?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.distinct()
+
+    val webrtc = libs.webrtc.java.get()
+    val platforms = classifiers("webrtcNatives") ?: listOf("windows-x86_64", "windows-aarch64",
+        "linux-x86_64", "linux-aarch64", "linux-aarch32", "macos-x86_64", "macos-aarch64")
+    val binding = libs.libdatachannel.get()
+    val selected = classifiers("dataChannelNatives")
+    return buildList {
+        platforms.forEach { add("${webrtc.module}:${webrtc.versionConstraint.requiredVersion}:$it") }
+        if (selected == null) {
+            add("${binding.module}-arch-detect:${binding.versionConstraint.requiredVersion}")
+        } else {
+            selected.forEach { add("${binding.module}:${binding.versionConstraint.requiredVersion}:$it") }
+        }
+    }
+}
+
 fun Project.relocate(pattern: String) {
     tasks.named<ShadowJar>("shadowJar") {
         relocate(pattern, "org.geysermc.geyser.shaded.$pattern")

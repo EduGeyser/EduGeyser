@@ -25,6 +25,7 @@
 
 package org.geysermc.geyser.network.nethernet;
 
+import io.github.sendablemetatype.netty.channel.nethernet.engine.EngineSelection;
 import org.geysermc.geyser.GeyserLogger;
 import org.geysermc.geyser.configuration.GeyserConfig;
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,13 @@ class NetherNetPortPropertiesTest {
         GeyserConfig.BedrockConfig bedrock = config(yaml);
         NetherNetPortProperties.apply(bedrock, true, JAVA_PORT, properties::get, logger);
         return bedrock;
+    }
+
+    @Test
+    void existingBedrockConfigsUseAutoAndExplicitChoicesSurviveDeserialization() throws Exception {
+        assertEquals(EngineSelection.AUTO, config("port: 19132").webrtcEngine());
+        assertEquals(EngineSelection.LIBDATACHANNEL, config("webrtc-engine: LIBDATACHANNEL").webrtcEngine());
+        assertEquals(EngineSelection.LIBWEBRTC, config("webrtc-engine: LIBWEBRTC").webrtcEngine());
     }
 
     @Test
