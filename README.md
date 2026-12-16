@@ -6,6 +6,9 @@
 
 EduGeyser is a fork of [Geyser](https://github.com/GeyserMC/Geyser) that lets Minecraft: Education Edition players join Minecraft: Java Edition servers. Bedrock Edition players can join the same server at the same time.
 
+> [!WARNING]
+> EduGeyser is an independent fork of Geyser. It isn't made by GeyserMC and isn't affiliated with GeyserMC or Microsoft. Please don't ask GeyserMC for help with EduGeyser, because they can't help you. Ask on the [EduGeyser Discord](https://edugeyser.org/discord) instead.
+
 Website and documentation: [edugeyser.org](https://edugeyser.org)
 
 ## Features
