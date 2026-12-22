@@ -67,6 +67,9 @@ public final class BedrockData implements Cloneable {
         return new BedrockData(version, username, xuid, deviceOs, languageCode, inputMode,
                 uiProfile, ip, linkedPlayer, fromProxy, subscribeId, verifyCode,
                 education, tenantId, adRole, EXPECTED_LENGTH);
+            String verifyCode) {
+        return new BedrockData(version, username, xuid, deviceOs, languageCode, uiProfile,
+                inputMode, ip, linkedPlayer, fromProxy, subscribeId, verifyCode, EXPECTED_LENGTH);
     }
 
     public static BedrockData of(
